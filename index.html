@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="말씀 QT" />
+  <meta name="theme-color" content="#FAF8F5" id="meta-theme-color" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>말씀 · 중국어 QT</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-font="md">
+  <!-- PIN Lock Screen (Shown only on first visit on iPhone) -->
+  <div id="lock-screen" class="lock-screen hidden" aria-hidden="true">
+    <div class="lock-card">
+      <div class="lock-icon-wrap">
+        <img src="./icon.svg" alt="말씀 QT" class="lock-logo" />
+      </div>
+      <h1 class="lock-title">말씀 · 중국어 QT</h1>
+      <p class="lock-subtitle">최초 1회 비밀번호(PIN)를 입력하면<br/>이 아이폰에서 다음부터 자동으로 열립니다.</p>
+      <form id="pin-form" autocomplete="off">
+        <input
+          type="password"
+          id="pin-input"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="12"
+          placeholder="PIN 번호 입력"
+          class="pin-input"
+          autocomplete="current-password"
+          required
+        />
+        <p id="pin-error" class="pin-error hidden">비밀번호가 일치하지 않습니다. 다시 확인해 주세요.</p>
+        <button type="submit" id="pin-submit" class="btn-primary btn-full">잠금 해제</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sticky Top Header (Dynamic Island Safe Area Aware) -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button id="btn-back" class="icon-btn hidden" aria-label="목록으로">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <span class="back-label">목록</span>
+        </button>
+        <div id="brand-title" class="brand-title">
+          <span class="brand-dot">✝</span>
+          <span>말씀 · 중국어 QT</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-car-audio" class="pill-btn car-btn" title="차안 연속 듣기">
+            <span>🎧</span>
+            <span id="car-btn-label">차안 듣기</span>
+          </button>
+          <button id="btn-font" class="icon-btn" aria-label="글자 크기 조절" title="글자 크기">
+            <span class="font-badge" id="font-badge">가+</span>
+          </button>
+          <button id="btn-theme" class="icon-btn" aria-label="화면 테마 전환" title="다크/라이트 모드">
+            <span id="theme-icon">🌙</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Detail View Sub-Navigation Tabs -->
+      <nav id="detail-tabs" class="detail-tabs hidden" aria-label="말씀 섹션 탭">
+        <button class="tab-btn active" data-tab="qt">🌅 아침 QT</button>
+        <button class="tab-btn" data-tab="chinese">🇨🇳 중국어</button>
+        <button class="tab-btn" data-tab="sermon">📖 설교 정리</button>
+        <button class="tab-btn" data-tab="all">전체</button>
+      </nav>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main id="main-content" class="main-content">
+      <!-- HOME VIEW -->
+      <section id="home-view" class="view-section">
+        <!-- Today's Morning QT Hero Card -->
+        <div id="today-hero"></div>
+
+        <!-- Search & Filter Bar -->
+        <div class="search-wrap">
+          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="search-input" class="search-input" placeholder="성경 본문, 설교 제목, 중국어 단어 검색..." />
+          <button id="search-clear" class="search-clear hidden" aria-label="검색어 지우기">✕</button>
+        </div>
+
+        <!-- Notes List Header -->
+        <div class="section-header">
+          <h2 class="section-title">예배 말씀 · QT 노트</h2>
+          <span id="notes-count" class="notes-count"></span>
+        </div>
+
+        <div id="notes-list" class="notes-list"></div>
+
+        <!-- Subtle Footer -->
+        <footer class="app-footer">
+          <div id="sync-timestamp" class="sync-timestamp"></div>
+          <div class="footer-links">
+            <button id="btn-refresh" class="text-link">새로고침</button>
+            <span>·</span>
+            <button id="btn-install-help" class="text-link">아이폰 홈화면 추가 방법</button>
+            <span>·</span>
+            <button id="btn-lock-reset" class="text-link">잠금 다시 걸기</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- DETAIL VIEW -->
+      <section id="detail-view" class="view-section hidden">
+        <div id="detail-header-card" class="detail-header-card"></div>
+
+        <!-- Chinese Learning Mode Toggles (Visible on Chinese tab) -->
+        <div id="chinese-controls" class="chinese-controls hidden">
+          <button id="toggle-pinyin" class="toggle-chip active">병음 표시 ON</button>
+          <button id="toggle-meaning" class="toggle-chip active">한국어 뜻 ON</button>
+        </div>
+
+        <div id="detail-body" class="detail-body"></div>
+      </section>
+    </main>
+
+    <!-- Car Driving Hands-Free Audio Player Drawer -->
+    <aside id="car-player" class="car-player hidden" aria-label="차안 오디오 플레이어">
+      <div class="car-player-top">
+        <div class="car-mode-tabs">
+          <button class="car-mode-btn active" data-mode="today">🌅 오늘 QT 듣기</button>
+          <button class="car-mode-btn" data-mode="chinese">🇨🇳 중국어 암송 반복</button>
+        </div>
+        <button id="car-close" class="car-close-btn" aria-label="플레이어 닫기">✕</button>
+      </div>
+      <div id="car-now-playing" class="car-now-playing">재생 준비 중...</div>
+      <div id="car-sub-text" class="car-sub-text"></div>
+      <div class="car-controls">
+        <button id="car-speed" class="car-ctrl-secondary" title="재생 속도">0.85x</button>
+        <button id="car-prev" class="car-ctrl-btn" aria-label="이전">⏮</button>
+        <button id="car-play" class="car-ctrl-play" aria-label="재생 또는 일시정지">▶</button>
+        <button id="car-next" class="car-ctrl-btn" aria-label="다음">⏭</button>
+        <span id="car-track-index" class="car-track-index">1 / 1</span>
+      </div>
+    </aside>
+
+    <!-- iPhone Home Screen Install Guide Modal -->
+    <div id="install-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>📱 아이폰 17 프로 홈 화면에 앱으로 추가하기</h3>
+        <ol class="install-steps">
+          <li>사파리(Safari) 하단 주소창 옆의 <strong>공유 버튼(⬆️ 네모 위 화살표)</strong>을 누릅니다.</li>
+          <li>아래로 살짝 내려 <strong>[홈 화면에 추가]</strong>를 선택하고 오른쪽 위 <strong>[추가]</strong>를 누릅니다.</li>
+          <li>이제 아이폰 바탕화면에 <strong>[말씀 QT]</strong> 전용 아이콘이 생기며, 차 안이나 회사에서 터치 한 번으로 0.1초 만에 전체화면 앱으로 열립니다!</li>
+        </ol>
+        <button id="install-modal-close" class="btn-primary btn-full">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
