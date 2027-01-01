@@ -27,6 +27,7 @@
   // Tab 1 (Today QT) Cursor
   let heroCursor = null; // { noteId, dayIdx } or null (= auto Today)
   let editingMemoDayId = null;
+  let dayStripOpen = false;
 
   // Tab 3 (Chinese Study) State
   let zhStudyNoteId = null;
@@ -58,7 +59,7 @@
     includePinyin: savedSharePrefs.includePinyin !== false,
     includeMeditation: true,
     includeMemo: true,
-    cardTheme: savedSharePrefs.cardTheme || 'forest',
+    cardTheme: savedSharePrefs.cardTheme || 'cream',
     textDirty: false
   };
 
@@ -116,8 +117,13 @@
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    $('theme-icon').textContent = theme === 'dark' ? '☀️' : '🌙';
-    $('meta-theme-color').setAttribute('content', theme === 'dark' ? '#111315' : '#FAF8F5');
+    const moonEl = $('theme-icon-moon');
+    const sunEl = $('theme-icon-sun');
+    if (moonEl && sunEl) {
+      moonEl.classList.toggle('hidden', theme === 'dark');
+      sunEl.classList.toggle('hidden', theme !== 'dark');
+    }
+    $('meta-theme-color').setAttribute('content', theme === 'dark' ? '#1E1610' : '#FCF8F0');
   }
 
   function applyFont(step) {
@@ -131,11 +137,17 @@
 
     document.querySelectorAll('[data-toggle-pinyin]').forEach((btn) => {
       btn.classList.toggle('active', showPinyin);
-      btn.textContent = showPinyin ? '병음 ON' : '병음 숨김';
+      btn.textContent = showPinyin ? '병음 ON' : '병음 OFF';
     });
     document.querySelectorAll('[data-toggle-meaning]').forEach((btn) => {
-      btn.classList.toggle('active', showMeaning);
-      btn.textContent = showMeaning ? '한국어 뜻 ON' : '뜻 가리기 (터치)';
+      const isStudyMini = btn.classList.contains('study-mini-pill');
+      if (isStudyMini) {
+        btn.classList.toggle('active', !showMeaning);
+        btn.textContent = showMeaning ? '뜻 가리기' : '뜻 보기';
+      } else {
+        btn.classList.toggle('active', !showMeaning);
+        btn.textContent = showMeaning ? '뜻 가리기' : '뜻 보기 (터치)';
+      }
     });
   }
 
@@ -791,14 +803,123 @@
     };
   }
 
-  // ---------- TAB 1: Render Today QT (Concept 1 Single-Screen Fit) ----------
+  function extractShortScriptureRef(note, item) {
+    const h = String(item?.heading || '');
+    const parenVerse = h.match(/\(([^)]*\d+\s*:\s*\d+[^)]*)\)/);
+    if (parenVerse) {
+      return parenVerse[1].split(',')[0].trim();
+    }
+    const raw = String(note?.scripture || '').trim();
+    if (!raw) return note?.date || '';
+    return raw.split(/[,;/]/)[0].trim();
+  }
+
+  function cleanShortGloss(koText) {
+    const s = stripPlainMd(koText || '')
+      .replace(/\([^)]*\)/g, '')
+      .replace(/\[[^\]]*\]/g, '')
+      .split(/[,;/·]/)[0]
+      .trim();
+    return s.length > 9 ? s.slice(0, 8) + '…' : s;
+  }
+
+  function pickTodayVocabItems(note, zhText, dayIdx) {
+    const rawList = note?.chineseParsed?.vocab || [];
+    if (!rawList.length) return [];
+    const normalized = rawList
+      .map((w) => {
+        const headZh = cleanChineseForTTS(String(w.zh || '').split('/')[0]);
+        return {
+          headZh,
+          pinyin: String(w.pinyin || '').split('/')[0].trim(),
+          shortKo: cleanShortGloss(w.ko)
+        };
+      })
+      .filter((w) => w.headZh);
+
+    const chosen = [];
+    const seen = new Set();
+    const verse = String(zhText || '');
+
+    for (const w of normalized) {
+      if (verse && w.headZh.length >= 2 && verse.includes(w.headZh) && !seen.has(w.headZh)) {
+        chosen.push(w);
+        seen.add(w.headZh);
+        if (chosen.length >= 4) return chosen;
+      }
+    }
+
+    const offset = normalized.length ? (dayIdx * 2) % normalized.length : 0;
+    for (let i = 0; i < normalized.length && chosen.length < 4; i++) {
+      const candidate = normalized[(offset + i) % normalized.length];
+      if (!seen.has(candidate.headZh)) {
+        chosen.push(candidate);
+        seen.add(candidate.headZh);
+      }
+    }
+    return chosen;
+  }
+
+  function renderHighlightedChineseVerse(zhText, note) {
+    const raw = String(zhText || '').trim();
+    if (!raw) return '';
+    const vocabList = note?.chineseParsed?.vocab || [];
+    const terms = vocabList
+      .map((w) => cleanChineseForTTS(String(w.zh || '').split('/')[0]))
+      .filter((t) => t.length >= 2 && raw.includes(t))
+      .sort((a, b) => b.length - a.length);
+
+    const matches = [];
+    for (const term of terms) {
+      const idx = raw.indexOf(term);
+      if (idx < 0) continue;
+      const end = idx + term.length;
+      const overlaps = matches.some((m) => !(end <= m.start || idx >= m.end));
+      if (!overlaps) {
+        matches.push({ start: idx, end, cls: matches.length === 0 ? 'zh-under-primary' : 'zh-under-ochre' });
+        if (matches.length >= 2) break;
+      }
+    }
+
+    if (!matches.length) return esc(raw);
+    matches.sort((a, b) => a.start - b.start);
+
+    let html = '';
+    let pos = 0;
+    for (const m of matches) {
+      if (m.start > pos) html += esc(raw.slice(pos, m.start));
+      html += `<span class="${m.cls}">${esc(raw.slice(m.start, m.end))}</span>`;
+      pos = m.end;
+    }
+    if (pos < raw.length) html += esc(raw.slice(pos));
+    return html;
+  }
+
+  function updateTopbarProgressPill(pick) {
+    const pillEl = $('topbar-progress-text');
+    if (!pillEl) return;
+    if (!pick || !pick.note) {
+      pillEl.textContent = '진도 0/0일';
+      return;
+    }
+    const totalDays = (pick.note.qtDays || []).length || 1;
+    const curDay = (pick.dayIdx || 0) + 1;
+    const vocabCount = (pick.note.chineseParsed?.vocab || []).length;
+    pillEl.textContent = vocabCount > 0
+      ? `진도 ${curDay}/${totalDays}일 · ${vocabCount}단어`
+      : `진도 ${curDay}/${totalDays}일`;
+  }
+
+  // ---------- TAB 1: Render Today Study & QT (Merged Stitch Format 2 + Palette 1) ----------
   function renderTodayTab() {
     const stripEl = $('today-day-strip');
     const heroEl = $('today-hero');
     const pick = findHeroQT();
+    updateTopbarProgressPill(pick);
 
     if (!pick) {
       stripEl.innerHTML = '';
+      stripEl.classList.add('hidden');
       heroEl.innerHTML = `<div class="prose-card saved-empty">등록된 아침 QT 노트가 없습니다.</div>`;
       return;
     }
@@ -806,7 +927,8 @@
     const { note, item, dayIdx, autoDayIdx } = pick;
     const days = note.qtDays || [];
 
-    // 1. Day Pills Strip
+    // 1. Collapsible Day Pills Strip (toggled via topbar progress badge or Day title)
+    stripEl.classList.toggle('hidden', !dayStripOpen);
     stripEl.innerHTML = days
       .map((d, idx) => {
         const active = idx === dayIdx;
@@ -829,77 +951,142 @@
       })
       .join('');
 
-    // 2. Focused Single-Screen Hero Card
+    // 2. Merged Study Card 1 (Warm Sand) + Meditation Card 2 (Warm White)
     const done = isChecked(item.id);
     const cleanZh = esc(cleanChineseForTTS(item.zh));
     const { ko, meditation } = resolveQtKoAndMeditation(note, item);
     const cleanTitle = extractCleanDayTitle(item.heading);
+    const shortRef = extractShortScriptureRef(note, item);
+    const vocabChips = pickTodayVocabItems(note, item.zh, dayIdx);
     const sharePayload = buildQtSharePayload(note, item);
     const shareKey = registerSharePayload(sharePayload);
     const saved = isBookmarked(sharePayload.bookmarkId);
     const hasMemo = Boolean(getMemo(item.id));
 
     heroEl.innerHTML = `
-      <div class="hero-card">
-        <div class="hero-top-meta">
-          <span class="hero-scripture-tag">${esc(note.scripture || note.sermonTitle || note.date)}</span>
-          <button type="button" class="hero-sermon-link" data-open-note="${esc(note.id)}" data-open-tab="sermon">
-            설교 전체 →
+      <section class="study-card-sand">
+        <div class="study-card-head">
+          <button type="button" class="study-day-title-btn" data-toggle-day-strip="1" title="터치하여 다른 요일 QT 선택">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+            </svg>
+            <span>Day ${dayIdx + 1}${shortRef ? ' · ' + esc(shortRef) : ''}</span>
           </button>
+
+          <div class="study-toggle-row">
+            <button type="button" class="study-mini-pill ${showPinyin ? 'active' : ''}" data-toggle-pinyin="1">
+              ${showPinyin ? '병음 ON' : '병음 OFF'}
+            </button>
+            <button type="button" class="study-mini-pill ${!showMeaning ? 'active' : ''}" data-toggle-meaning="1">
+              ${showMeaning ? '뜻 가리기' : '뜻 보기'}
+            </button>
+          </div>
         </div>
-        <h2 class="hero-day-title">${esc(cleanTitle)}</h2>
 
         ${
           item.zh
-            ? `<div class="zh-speech-box">
-                <div class="zh-large">${esc(item.zh)}</div>
-                ${item.pinyin ? `<div class="pinyin-line">${esc(item.pinyin)}</div>` : ''}
-                ${ko ? `<div class="zh-ko-line">${esc(ko)}</div>` : ''}
-                <div class="tts-bar">
-                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
-                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
-                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회</button>
-                </div>
+            ? `<article class="study-quote-box">
+                <p class="study-zh-verse">${renderHighlightedChineseVerse(item.zh, note)}</p>
+                ${item.pinyin ? `<p class="study-pinyin-verse pinyin-line">${esc(item.pinyin)}</p>` : ''}
+                ${ko ? `<p class="study-ko-meaning meaning-line">${esc(ko)}</p>` : ''}
+              </article>`
+            : ''
+        }
+
+        ${
+          vocabChips.length
+            ? `<div class="today-vocab-grid">
+                ${vocabChips
+                  .map(
+                    (w) => `
+                    <button type="button" class="today-vocab-chip" data-speak-zh="${esc(w.headZh)}" data-rate="0.86" title="${esc(w.headZh)} 발음 듣기">
+                      <span class="today-vocab-left">
+                        <span class="today-vocab-zh">${esc(w.headZh)}</span>
+                        ${w.pinyin ? `<span class="today-vocab-py pinyin-line">${esc(w.pinyin)}</span>` : ''}
+                      </span>
+                      <span class="today-vocab-ko meaning-line">${esc(w.shortKo)}</span>
+                    </button>
+                  `
+                  )
+                  .join('')}
               </div>`
             : ''
         }
 
-        <div class="qt-reflection-stack">
-          ${
-            meditation
-              ? `<div class="qt-block-item">
-                  <span class="qt-tag-pill med">오늘 묵상</span>
-                  <div class="qt-block-text">${renderInline(meditation)}</div>
-                </div>`
-              : ''
-          }
-          ${
-            item.prayer
-              ? `<div class="qt-block-item">
-                  <span class="qt-tag-pill pray">아침 기도</span>
-                  <div class="qt-block-text">${renderInline(item.prayer)}</div>
-                </div>`
-              : ''
-          }
-        </div>
+        ${
+          item.zh
+            ? `<div class="study-audio-grid">
+                <button type="button" class="study-audio-btn primary" data-speak-zh="${cleanZh}" data-rate="0.92">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  </svg>
+                  <span>문장 듣기</span>
+                </button>
+                <button type="button" class="study-audio-btn" data-speak-zh="${cleanZh}" data-rate="0.72">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15 14"></polyline>
+                  </svg>
+                  <span>느리게</span>
+                </button>
+                <button type="button" class="study-audio-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="17 1 21 5 17 9"></polyline>
+                    <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                    <polyline points="7 23 3 19 7 15"></polyline>
+                    <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                  </svg>
+                  <span>3회 암송</span>
+                </button>
+              </div>`
+            : ''
+        }
+      </section>
+
+      <section class="study-med-card">
+        ${
+          meditation
+            ? `<p class="qt-inline-line"><span class="qt-inline-tag med">[묵상]</span>${renderInline(meditation)}</p>`
+            : ''
+        }
+        ${
+          item.prayer
+            ? `<p class="qt-inline-line"><span class="qt-inline-tag pray">[기도]</span>${renderInline(item.prayer)}</p>`
+            : ''
+        }
 
         ${renderMemoBoxHTML(item.id)}
 
-        <div class="qt-action-grid">
-          <button type="button" class="qt-act-btn check ${done ? 'done' : ''}" data-toggle-check="${esc(item.id)}">
-            ${done ? '✓ 완료됨' : '○ QT완료'}
+        <div class="study-sub-links">
+          <button type="button" class="study-text-action ${hasMemo ? 'has-memo' : ''}" data-edit-memo="${esc(item.id)}">
+            ${hasMemo ? '✎ 한 줄 묵상 수정' : '✎ 한 줄 묵상 메모'}
           </button>
-          <button type="button" class="qt-act-btn ${hasMemo ? 'has-memo' : ''}" data-edit-memo="${esc(item.id)}">
-            ${hasMemo ? '✍️ 메모✓' : '✍️ 메모'}
-          </button>
-          <button type="button" class="qt-act-btn ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}">
-            ${saved ? '★ 저장됨' : '☆ 저장'}
-          </button>
-          <button type="button" class="qt-act-btn share" data-open-share="${shareKey}">
-            📤 공유
+          <button type="button" class="study-text-action" data-open-note="${esc(note.id)}" data-open-tab="sermon">
+            ${esc(cleanTitle.length > 16 ? cleanTitle.slice(0, 16) + '…' : cleanTitle)} · 설교 →
           </button>
         </div>
-      </div>
+
+        <div class="study-qt-actions">
+          <button type="button" class="study-qt-btn complete ${done ? 'done' : ''}" data-toggle-check="${esc(item.id)}">
+            <span>${done ? '✓ 학습·QT 완료' : '○ 학습·QT 완료'}</span>
+          </button>
+          <button type="button" class="study-qt-btn ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}">
+            <span>${saved ? '★ 구절 저장됨' : '☆ 구절 저장'}</span>
+          </button>
+          <button type="button" class="study-qt-btn share" data-open-share="${shareKey}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+            <span>말씀 공유</span>
+          </button>
+        </div>
+      </section>
     `;
   }
 
@@ -1226,6 +1413,9 @@
     $('detail-tabs').classList.toggle('hidden', !inDetail);
     $('btn-back').classList.toggle('hidden', !inDetail);
     $('brand-title').classList.toggle('hidden', inDetail);
+    const progBtn = $('btn-progress-pill');
+    if (progBtn) progBtn.classList.toggle('hidden', inDetail);
+    updateTopbarProgressPill(findHeroQT());
 
     $('tab-today-view').classList.toggle('hidden', inDetail || mainNavTab !== 'today');
     $('tab-notes-view').classList.toggle('hidden', inDetail || mainNavTab !== 'notes');
@@ -1538,6 +1728,22 @@
   }
 
   const CARD_THEMES = {
+    cream: {
+      outerTop: '#FCF8F0',
+      outerBottom: '#EFE5CE',
+      cardBg: '#FFFDF9',
+      cardBorder: '#DFCFAF',
+      innerBorder: '#F2EAE0',
+      quoteBoxBg: '#F5EFE2',
+      quoteBoxBorder: '#DFCFAF',
+      accent: '#725024',
+      gold: '#8A6024',
+      text: '#2A1E16',
+      textSub: '#4E3E2E',
+      textMuted: '#8A7B6A',
+      tagBg: '#EFE5CE',
+      tagText: '#6E4E24'
+    },
     forest: {
       outerTop: '#F3EFE6',
       outerBottom: '#E7E0D2',
@@ -1785,7 +1991,7 @@
     const leftFooter = f.subtitle || shareState.payload.dateLabel || '';
     if (leftFooter) ctx.fillText(leftFooter.slice(0, 38), contentX, y);
 
-    const brand = '말씀 · 중국어 QT';
+    const brand = '성경 중문 · QT 스터디';
     const bw = ctx.measureText(brand).width;
     ctx.fillStyle = palette.gold;
     ctx.fillText(brand, contentX + contentW - bw, y);
@@ -2201,6 +2407,13 @@
         return;
       }
 
+      const toggleStripBtn = e.target.closest('[data-toggle-day-strip]');
+      if (toggleStripBtn) {
+        dayStripOpen = !dayStripOpen;
+        renderTodayTab();
+        return;
+      }
+
       const pickDayBtn = e.target.closest('[data-pick-day]');
       if (pickDayBtn) {
         const idx = parseInt(pickDayBtn.getAttribute('data-pick-day'), 10);
@@ -2464,6 +2677,21 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     });
+
+    const progPillBtn = $('btn-progress-pill');
+    if (progPillBtn) {
+      progPillBtn.addEventListener('click', () => {
+        if (currentNoteId || mainNavTab !== 'today') {
+          currentNoteId = null;
+          mainNavTab = 'today';
+          dayStripOpen = true;
+          renderMainNavigation();
+        } else {
+          dayStripOpen = !dayStripOpen;
+          renderTodayTab();
+        }
+      });
+    }
 
     $('btn-theme').addEventListener('click', () => {
       const cur = document.documentElement.getAttribute('data-theme') || 'light';

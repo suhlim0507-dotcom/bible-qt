@@ -1,13 +1,13 @@
 {
-  "name": "말씀·중국어 QT",
-  "short_name": "말씀 QT",
-  "description": "성경·중국어·매일 아침 QT 모바일 리더",
+  "name": "성경 중문 · QT 스터디",
+  "short_name": "성경 중문·QT",
+  "description": "성경 중문 어휘·문장 학습 및 매일 아침 QT 모바일 리더",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAF8F5",
-  "theme_color": "#FAF8F5",
+  "background_color": "#FCF8F0",
+  "theme_color": "#FCF8F0",
   "icons": [
     {
       "src": "./icon.svg",
