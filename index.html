@@ -91,13 +91,21 @@
           <button id="search-clear" class="search-clear hidden" aria-label="검색어 지우기">✕</button>
         </div>
 
-        <!-- Notes List Header -->
-        <div class="section-header">
-          <h2 class="section-title">예배 말씀 · QT 노트</h2>
+        <!-- Home Mode Switcher: All Notes vs Saved Favorite Verses -->
+        <div class="home-tabs-bar">
+          <div class="home-seg" role="tablist" aria-label="홈 목록 전환">
+            <button type="button" id="home-tab-notes" class="home-seg-btn active" role="tab" aria-selected="true">
+              📚 예배·QT 노트
+            </button>
+            <button type="button" id="home-tab-saved" class="home-seg-btn" role="tab" aria-selected="false">
+              ⭐ 좋은 구절 <span id="saved-count-badge" class="saved-badge hidden">0</span>
+            </button>
+          </div>
           <span id="notes-count" class="notes-count"></span>
         </div>
 
         <div id="notes-list" class="notes-list"></div>
+        <div id="saved-list" class="notes-list hidden"></div>
 
         <!-- Subtle Footer -->
         <footer class="app-footer">
@@ -126,6 +134,15 @@
       </section>
     </main>
 
+    <!-- Text Selection Floating Quick-Share Pill -->
+    <div id="selection-bar" class="selection-bar hidden" role="region" aria-label="선택한 문구 공유">
+      <span class="selection-bar-label">✨ 선택한 구절</span>
+      <div class="selection-bar-actions">
+        <button type="button" id="btn-sel-copy" class="sel-action-btn">📋 복사</button>
+        <button type="button" id="btn-sel-share" class="sel-action-btn primary">📤 말씀카드·공유</button>
+      </div>
+    </div>
+
     <!-- Car Driving Hands-Free Audio Player Drawer -->
     <aside id="car-player" class="car-player hidden" aria-label="차안 오디오 플레이어">
       <div class="car-player-top">
@@ -146,6 +163,72 @@
       </div>
     </aside>
 
+    <!-- Share & Scripture Card Bottom Sheet Modal -->
+    <div id="share-modal" class="modal-backdrop sheet-backdrop hidden" aria-hidden="true">
+      <div class="share-sheet" role="dialog" aria-labelledby="share-modal-title">
+        <div class="sheet-handle"></div>
+        <div class="share-sheet-head">
+          <h3 id="share-modal-title">📤 말씀 · QT 나눔</h3>
+          <button type="button" id="share-modal-close" class="car-close-btn" aria-label="닫기">✕</button>
+        </div>
+
+        <!-- Preview Mode Switch: Image Card vs Editable Text -->
+        <div class="share-mode-switch">
+          <button type="button" class="share-view-tab active" data-share-view="card">🖼️ 말씀카드 이미지</button>
+          <button type="button" class="share-view-tab" data-share-view="text">📝 텍스트 미리보기·편집</button>
+        </div>
+
+        <!-- Language & Section Toggles -->
+        <div id="share-options-bar" class="share-options-bar">
+          <div id="share-lang-group" class="share-lang-group">
+            <button type="button" class="share-chip active" data-share-lang="both">🇰🇷+🇨🇳 한·중</button>
+            <button type="button" class="share-chip" data-share-lang="ko">🇰🇷 한국어</button>
+            <button type="button" class="share-chip" data-share-lang="zh">🇨🇳 중문 중심</button>
+          </div>
+          <div id="share-toggle-group" class="share-toggle-group">
+            <button type="button" id="share-opt-pinyin" class="share-mini-chip active">병음 포함</button>
+            <button type="button" id="share-opt-meditation" class="share-mini-chip active">묵상·기도</button>
+            <button type="button" id="share-opt-memo" class="share-mini-chip active hidden">내 한 줄 묵상</button>
+          </div>
+        </div>
+
+        <!-- Card Background Theme Picker -->
+        <div id="share-theme-bar" class="share-theme-bar">
+          <span class="share-theme-label">배경</span>
+          <button type="button" class="theme-dot-btn active" data-card-theme="forest">🌿 한지 그린</button>
+          <button type="button" class="theme-dot-btn" data-card-theme="gold">🌅 모닝 골드</button>
+          <button type="button" class="theme-dot-btn" data-card-theme="night">🌙 미드나잇</button>
+        </div>
+
+        <!-- Preview Area -->
+        <div class="share-preview-wrap">
+          <div id="share-card-preview-box" class="share-card-preview-box">
+            <canvas id="share-canvas" class="share-canvas"></canvas>
+          </div>
+          <textarea id="share-text-preview" class="share-text-preview hidden" rows="9" aria-label="공유할 말씀 텍스트"></textarea>
+        </div>
+        <p id="share-hint" class="share-hint">카톡·위챗·메시지로 말씀카드 이미지나 텍스트를 바로 보낼 수 있습니다.</p>
+
+        <!-- Action Buttons -->
+        <div class="share-actions-grid">
+          <button type="button" id="btn-share-image" class="btn-share-main image">
+            <span>🖼️</span>
+            <span>말씀카드 공유</span>
+          </button>
+          <button type="button" id="btn-share-text" class="btn-share-main text">
+            <span>📤</span>
+            <span>텍스트 공유</span>
+          </button>
+          <button type="button" id="btn-copy-text" class="btn-share-sub">
+            <span>📋 텍스트 복사</span>
+          </button>
+          <button type="button" id="btn-save-image" class="btn-share-sub">
+            <span>⬇️ 카드 이미지 저장</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- iPhone Home Screen Install Guide Modal -->
     <div id="install-modal" class="modal-backdrop hidden">
       <div class="modal-card">
@@ -158,6 +241,9 @@
         <button id="install-modal-close" class="btn-primary btn-full">확인</button>
       </div>
     </div>
+
+    <!-- Non-intrusive Toast Feedback -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
   <script src="./app.js" defer></script>
