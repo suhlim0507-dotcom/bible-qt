@@ -908,9 +908,9 @@
                   <div class="zh-large">${esc(item.zh)}</div>
                   ${item.pinyin ? `<div class="pinyin-line">${esc(item.pinyin)}</div>` : ''}
                   <div class="tts-bar">
-                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음 듣기</button>
+                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
                     <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
-                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회 낭독</button>
+                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회</button>
                   </div>
                 </div>`
               : ''
@@ -920,11 +920,11 @@
           ${renderMemoBoxHTML(item.id)}
           <div class="hero-actions">
             <button type="button" class="check-pill ${done ? 'done' : ''}" data-toggle-check="${esc(item.id)}">
-              ${done ? '✓ QT 완료됨' : '○ QT 완료 체크'}
+              ${done ? '✓ QT완료' : '○ QT완료'}
             </button>
             <div class="hero-actions-right">
               <button type="button" class="action-chip-btn ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 보관">
-                ${saved ? '★ 저장됨' : '☆ 저장'}
+                ${saved ? '★ 저장' : '☆ 저장'}
               </button>
               <button type="button" class="action-chip-btn share-accent" data-open-share="${shareKey}">
                 📤 공유
@@ -1015,7 +1015,7 @@
             ${saved ? '★' : '☆'}
           </button>
           <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}">
-            📤 말씀 요약 공유
+            📤 요약 공유
           </button>
         </div>
       </div>
@@ -1118,7 +1118,7 @@
                         <div class="tts-bar">
                           <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
                           <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
-                          <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회 연속</button>
+                          <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회</button>
                         </div>
                       </div>`
                     : ''
@@ -1155,8 +1155,8 @@
                     <div class="verse-card-top">
                       <span class="verse-num">${esc(/^\d+$/.test(String(v.verse)) ? `${v.verse}절` : v.verse)}</span>
                       <div class="qt-day-actions">
-                        <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 듣기</button>
-                        <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.7">🐢</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 듣기</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.7">🐢</button>
                         <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">${saved ? '★' : '☆'}</button>
                         <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 구절 공유">📤</button>
                       </div>
@@ -1190,8 +1190,8 @@
                     <div class="verse-card-top">
                       <span class="verse-num">핵심 ${idx + 1}</span>
                       <div class="qt-day-actions">
-                        <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 발음</button>
-                        <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.82" data-repeat="3">🔁 3회</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 발음</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.82" data-repeat="3">🔁 3회</button>
                         <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">${saved ? '★' : '☆'}</button>
                         <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 문장 공유">📤</button>
                       </div>
@@ -1578,17 +1578,23 @@
     ctx.strokeStyle = palette.innerBorder;
     ctx.stroke();
 
-    // 3. Top Badge Row
+    // 3. Top Badge Row (Vector Gold Cross + Badge)
     let y = outerPad + 32;
-    ctx.fillStyle = palette.gold;
-    ctx.font = `700 16px ${fontSans}`;
-    ctx.textBaseline = 'top';
-    ctx.fillText('✝', contentX, y);
+    ctx.strokeStyle = palette.gold;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(contentX + 6, y + 1);
+    ctx.lineTo(contentX + 6, y + 16);
+    ctx.moveTo(contentX + 1, y + 6);
+    ctx.lineTo(contentX + 11, y + 6);
+    ctx.stroke();
 
     ctx.fillStyle = palette.accent;
     ctx.font = `700 13.5px ${fontSans}`;
+    ctx.textBaseline = 'top';
     const cleanBadge = f.badge.replace(/^[^\w가-힣\u4e00-\u9fff]+\s*/, '');
-    ctx.fillText(cleanBadge, contentX + 20, y + 2);
+    ctx.fillText(cleanBadge, contentX + 19, y + 2);
     y += 26;
 
     // 4. Title
