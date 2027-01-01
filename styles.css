@@ -183,10 +183,10 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: nowrap;
   height: 52px;
-  padding: 0 12px;
+  padding: 0 11px;
   max-width: 720px;
   margin: 0 auto;
   width: 100%;
@@ -195,20 +195,18 @@ html, body {
 .brand-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-weight: 700;
-  font-size: 15.5px;
-  line-height: 1;
-  letter-spacing: -0.02em;
+  font-size: 14.5px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
   white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .brand-logo-sm {
-  width: 23px;
-  height: 23px;
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
   flex-shrink: 0;
   display: block;
@@ -217,7 +215,7 @@ html, body {
 .topbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: nowrap;
   flex-shrink: 0;
 }
@@ -227,15 +225,15 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 34px;
-  min-width: 34px;
-  padding: 0 8px;
-  border-radius: 10px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--text);
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -265,13 +263,13 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 34px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 9px;
   border-radius: 999px;
   border: 1px solid var(--gold-border);
   background: var(--bg-gold-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
@@ -438,23 +436,20 @@ html, body {
 }
 
 .qt-meta-row {
-  margin-top: 10px;
+  margin-top: 11px;
   font-size: calc(0.93rem * var(--font-scale));
-  line-height: 1.6;
+  line-height: 1.62;
 }
 
 .qt-meta-row strong {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 21px;
-  padding: 0 7px;
+  display: inline-block;
+  padding: 2px 7px;
   border-radius: 6px;
   background: var(--bg-subtle);
   color: var(--accent);
   font-size: 12px;
-  line-height: 1;
-  vertical-align: middle;
+  line-height: 1.35;
+  vertical-align: baseline;
   margin-right: 6px;
   white-space: nowrap;
 }
