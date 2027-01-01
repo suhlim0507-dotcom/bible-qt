@@ -18,20 +18,31 @@
 
   let appData = null; // Decrypted payload: { generatedAt, notes: [...] }
   let encryptedBundle = null;
-  let currentNoteId = null;
-  let currentTab = 'qt';
-  let homeTab = 'notes'; // 'notes' | 'saved'
+
+  // Navigation State (4-Tab iOS Layout + Detail Reader)
+  let mainNavTab = 'today'; // 'today' | 'notes' | 'chinese' | 'saved'
+  let currentNoteId = null; // non-null when Detail Reader is open
+  let currentTab = 'sermon'; // detail sub-tab: 'sermon' | 'chinese' | 'qt' | 'all'
+
+  // Tab 1 (Today QT) Cursor
   let heroCursor = null; // { noteId, dayIdx } or null (= auto Today)
   let editingMemoDayId = null;
 
+  // Tab 3 (Chinese Study) State
+  let zhStudyNoteId = null;
+  let zhStudyFilter = 'all'; // 'all' | 'verses' | 'sentences' | 'vocab'
+
+  // Tab 4 (Saved Archive) State
+  let savedSubTab = 'bookmarks'; // 'bookmarks' | 'memos'
+
+  // Learning Toggles
   let showPinyin = localStorage.getItem(STORAGE_KEYS.PINYIN) !== '0';
   let showMeaning = localStorage.getItem(STORAGE_KEYS.MEANING) !== '0';
 
-  // Share Registry (maps short DOM data-share-key -> rich payload object)
+  // Share Registry
   let shareRegistry = new Map();
   let shareSeq = 0;
 
-  // Share Modal State
   const savedSharePrefs = (() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.SHARE_PREFS) || '{}');
@@ -42,27 +53,24 @@
 
   let shareState = {
     payload: null,
-    view: 'card', // 'card' | 'text'
-    lang: savedSharePrefs.lang || 'both', // 'both' | 'ko' | 'zh'
+    view: 'card',
+    lang: savedSharePrefs.lang || 'both',
     includePinyin: savedSharePrefs.includePinyin !== false,
     includeMeditation: true,
     includeMemo: true,
-    cardTheme: savedSharePrefs.cardTheme || 'forest', // 'forest' | 'gold' | 'night'
+    cardTheme: savedSharePrefs.cardTheme || 'forest',
     textDirty: false
   };
 
-  // Text Selection State
   let activeSelectionText = '';
   let selectionTimer = null;
-
-  // Toast Timer
   let toastTimer = null;
 
   // Car Hands-Free Audio State
   let carState = {
     open: false,
     playing: false,
-    mode: 'today', // 'today' | 'chinese'
+    mode: 'today',
     rate: 0.85,
     tracks: [],
     index: 0,
@@ -79,9 +87,7 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      el.classList.add('hidden');
-    }, 2300);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2300);
   }
 
   function registerSharePayload(payload) {
@@ -90,7 +96,7 @@
     return key;
   }
 
-  function resetShareRegistryIfHome() {
+  function trimShareRegistry() {
     if (!currentNoteId && shareSeq > 4000) {
       shareRegistry.clear();
       shareSeq = 0;
@@ -117,6 +123,20 @@
   function applyFont(step) {
     document.body.setAttribute('data-font', step);
     $('font-badge').textContent = FONT_LABELS[step] || '가';
+  }
+
+  function syncLearningToggleUI() {
+    document.body.classList.toggle('hide-pinyin', !showPinyin);
+    document.body.classList.toggle('hide-meaning', !showMeaning);
+
+    document.querySelectorAll('[data-toggle-pinyin]').forEach((btn) => {
+      btn.classList.toggle('active', showPinyin);
+      btn.textContent = showPinyin ? '병음 ON' : '병음 숨김';
+    });
+    document.querySelectorAll('[data-toggle-meaning]').forEach((btn) => {
+      btn.classList.toggle('active', showMeaning);
+      btn.textContent = showMeaning ? '한국어 뜻 ON' : '뜻 가리기 (터치)';
+    });
   }
 
   // ---------- AES-256-GCM Web Crypto Decryption ----------
@@ -154,12 +174,7 @@
       ['decrypt']
     );
 
-    const plainBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv },
-      aesKey,
-      ciphertext
-    );
-
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ciphertext);
     const jsonText = new TextDecoder().decode(plainBuf);
     return JSON.parse(jsonText);
   }
@@ -207,14 +222,11 @@
     let added = false;
     if (map[id]) {
       delete map[id];
-      showToast('좋은 구절 보관함에서 해제했습니다');
+      showToast('보관함에서 해제했습니다');
     } else {
-      map[id] = {
-        ...payload,
-        savedAt: Date.now()
-      };
+      map[id] = { ...payload, savedAt: Date.now() };
       added = true;
-      showToast('⭐ 좋은 구절 보관함에 저장했습니다');
+      showToast('⭐ 보관함에 저장했습니다');
     }
     saveBookmarksMap(map);
     updateSavedCountBadge();
@@ -222,16 +234,7 @@
   }
 
   function getBookmarksList() {
-    const map = getBookmarksMap();
-    return Object.values(map).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-  }
-
-  function updateSavedCountBadge() {
-    const count = Object.keys(getBookmarksMap()).length;
-    const badge = $('saved-count-badge');
-    if (!badge) return;
-    badge.textContent = String(count);
-    badge.classList.toggle('hidden', count === 0);
+    return Object.values(getBookmarksMap()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
   }
 
   function getMemosMap() {
@@ -255,6 +258,17 @@
       delete map[dayId];
     }
     localStorage.setItem(STORAGE_KEYS.MEMOS, JSON.stringify(map));
+    updateSavedCountBadge();
+  }
+
+  function updateSavedCountBadge() {
+    const bmCount = Object.keys(getBookmarksMap()).length;
+    const memoCount = Object.values(getMemosMap()).filter((v) => String(v || '').trim()).length;
+    const total = bmCount + memoCount;
+    const badge = $('saved-count-badge');
+    if (!badge) return;
+    badge.textContent = String(total);
+    badge.classList.toggle('hidden', total === 0);
   }
 
   // ---------- Speech Synthesis (Chinese & Korean) ----------
@@ -315,7 +329,7 @@
     }
   }
 
-  // ---------- Utility HTML Escaping & Inline Markdown ----------
+  // ---------- Utility Text Helpers ----------
   function esc(s) {
     return String(s || '')
       .replace(/&/g, '&amp;')
@@ -346,7 +360,25 @@
     return String(raw || '').replace(/[\s\p{P}]/gu, '');
   }
 
-  // Extracts Korean translation of QT Day's Chinese reading sentence (from 「뜻: ...」 or note's parsed Chinese items)
+  // Strip "Day 1 (1/1 금) | " prefix when Day pill strip already displays the date
+  function extractCleanDayTitle(heading) {
+    const h = String(heading || '').trim();
+    const pipeIdx = h.indexOf('|');
+    if (pipeIdx >= 0) {
+      return h.slice(pipeIdx + 1).trim();
+    }
+    return h.replace(/^Day\s*\d+\s*(\([^)]*\))?\s*/i, '').trim() || h;
+  }
+
+  // Extract short pill label like "1/1 금" or "Day 1" from heading
+  function extractDayPillLabel(item, idx) {
+    const h = String(item.heading || '');
+    const paren = h.match(/\(([^)]*\d{1,2}\/\d{1,2}[^)]*)\)/);
+    if (paren) return paren[1].trim();
+    if (item.dateHint) return item.dateHint;
+    return `Day ${idx + 1}`;
+  }
+
   function resolveQtKoAndMeditation(note, item) {
     let rawMed = String(item.meditation || '').trim();
     let ko = '';
@@ -449,13 +481,12 @@
     for (const raw of lines) {
       const t = raw.trim();
       if (!t || /^---+$/.test(t) || t.includes('|---') || /^\|[\s:-]+\|/.test(t)) continue;
-      if (t.startsWith('|')) continue; // skip raw table rows in summary card
+      if (t.startsWith('|')) continue;
       const cleaned = stripPlainMd(
         t
           .replace(/^#{1,4}\s+/, '')
           .replace(/^>\s?/, '')
           .replace(/^[-*]\s+/, '• ')
-          .replace(/^\d+\.\s+/, (m) => m)
       );
       if (cleaned) out.push(cleaned);
       if (out.length >= maxLines) break;
@@ -471,16 +502,10 @@
       if (m) h3Headings.push(`• ${stripPlainMd(m[1])}`);
     }
     const bodyLines = [];
-    if (note.confession) {
-      bodyLines.push(`💡 ${stripPlainMd(note.confession)}`);
-    }
-    if (h3Headings.length) {
-      bodyLines.push(...h3Headings.slice(0, 6));
-    } else {
-      bodyLines.push(...extractCleanBulletsFromMd(sermonMd, 5));
-    }
+    if (note.confession) bodyLines.push(`💡 ${stripPlainMd(note.confession)}`);
+    if (h3Headings.length) bodyLines.push(...h3Headings.slice(0, 6));
+    else bodyLines.push(...extractCleanBulletsFromMd(sermonMd, 5));
 
-    // Also attach the first verse or first QT Chinese line if available
     const firstVerse = (note.chineseParsed?.verses || [])[0];
     const firstSent = (note.chineseParsed?.sentences || [])[0];
     const pick = firstVerse || firstSent || null;
@@ -505,7 +530,6 @@
   }
 
   function buildSermonParagraphSharePayload(note, headingText, blockMd, idx) {
-    const bodyLines = extractCleanBulletsFromMd(blockMd, 6);
     return {
       bookmarkId: `para__${note.id}__${idx}`,
       kind: 'selection',
@@ -520,7 +544,7 @@
       meditation: '',
       prayer: '',
       memoDayId: '',
-      bodyLines,
+      bodyLines: extractCleanBulletsFromMd(blockMd, 6),
       dateLabel: note.date || ''
     };
   }
@@ -553,12 +577,9 @@
   function renderInline(md) {
     if (!md) return '';
     let s = esc(md);
-
-    // Replace Obsidian wikilinks [[path|label]] or [[label]]
     s = s.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2');
     s = s.replace(/\[\[([^\]]+)\]\]/g, '$1');
 
-    // Inline code: if it contains Chinese characters, attach an inline speaker button!
     s = s.replace(/`([^`]+)`/g, (_, codeText) => {
       if (hasChinese(codeText) && !/CCB$/i.test(codeText.trim())) {
         const cleanZh = esc(cleanChineseForTTS(codeText));
@@ -567,7 +588,6 @@
       return `<code>${codeText}</code>`;
     });
 
-    // Bold & Italic
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     return s;
@@ -581,20 +601,17 @@
 
     while (i < lines.length) {
       const line = lines[i];
-
       if (!line.trim()) {
         i++;
         continue;
       }
 
-      // Headings
       const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
       if (hMatch) {
         const rawLevel = hMatch[1].length;
         const level = Math.min(Math.max(rawLevel, 2), 4);
         const hText = hMatch[2].trim();
 
-        // For ### subheadings inside Sermon view, attach a paragraph share button
         if (rawLevel === 3 && noteForShare) {
           let j = i + 1;
           const chunk = [];
@@ -617,13 +634,11 @@
         continue;
       }
 
-      // Horizontal Rule
       if (/^---+$/.test(line.trim())) {
         i++;
         continue;
       }
 
-      // Blockquote
       if (line.trim().startsWith('>')) {
         const qLines = [];
         while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -634,7 +649,6 @@
         continue;
       }
 
-      // Markdown Table
       if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
         const tableLines = [];
         while (i < lines.length && lines[i].includes('|')) {
@@ -645,7 +659,6 @@
         continue;
       }
 
-      // Unordered or Ordered List
       if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
         const isOrdered = /^\s*\d+\.\s+/.test(line);
         const tag = isOrdered ? 'ol' : 'ul';
@@ -668,7 +681,6 @@
         continue;
       }
 
-      // Paragraph
       const pLines = [];
       while (
         i < lines.length &&
@@ -705,7 +717,7 @@
       .join('')}</tbody></table></div>`;
   }
 
-  // ---------- Personal Memo Sub-Component ----------
+  // ---------- Collapsible Personal Memo Box ----------
   function renderMemoBoxHTML(dayId) {
     const saved = getMemo(dayId);
     if (editingMemoDayId === dayId) {
@@ -731,14 +743,10 @@
         </div>
       `;
     }
-    return `
-      <div class="qt-memo-box">
-        <button type="button" class="qt-memo-trigger" data-edit-memo="${esc(dayId)}">✍️ 내 한 줄 묵상 · 기도 메모 남기기</button>
-      </div>
-    `;
+    return '';
   }
 
-  // ---------- Find Today's Active QT Item ----------
+  // ---------- Find Active Today QT ----------
   function findAutoTodayQT() {
     if (!appData || !appData.notes || !appData.notes.length) return null;
 
@@ -750,7 +758,7 @@
       const days = note.qtDays || [];
       for (let idx = 0; idx < days.length; idx++) {
         if (days[idx].dateHint === mmdd || days[idx].dateHint === mmddPadded) {
-          return { note, item: days[idx], dayIdx: idx, isAutoToday: true };
+          return { note, item: days[idx], dayIdx: idx, autoDayIdx: idx };
         }
       }
     }
@@ -759,7 +767,7 @@
     if (latest && latest.qtDays && latest.qtDays.length) {
       let idx = latest.qtDays.findIndex((d) => !isChecked(d.id));
       if (idx < 0) idx = 0;
-      return { note: latest, item: latest.qtDays[idx], dayIdx: idx, isAutoToday: true };
+      return { note: latest, item: latest.qtDays[idx], dayIdx: idx, autoDayIdx: idx };
     }
     return null;
   }
@@ -774,50 +782,396 @@
       heroCursor = null;
       return autoPick;
     }
-    const isSameAsAuto =
-      autoPick.note.id === note.id && autoPick.dayIdx === heroCursor.dayIdx;
+    const autoIdxForThisNote = autoPick.note.id === note.id ? autoPick.autoDayIdx : -1;
     return {
       note,
       item: note.qtDays[heroCursor.dayIdx],
       dayIdx: heroCursor.dayIdx,
-      isAutoToday: isSameAsAuto
+      autoDayIdx: autoIdxForThisNote
     };
   }
 
-  function stepHeroDay(delta) {
-    const cur = findHeroQT();
-    if (!cur) return;
-    const days = cur.note.qtDays || [];
-    if (!days.length) return;
-    const nextIdx = (cur.dayIdx + delta + days.length) % days.length;
-    heroCursor = { noteId: cur.note.id, dayIdx: nextIdx };
-    renderHome($('search-input').value);
-  }
+  // ---------- TAB 1: Render Today QT (Concept 1 Single-Screen Fit) ----------
+  function renderTodayTab() {
+    const stripEl = $('today-day-strip');
+    const heroEl = $('today-hero');
+    const pick = findHeroQT();
 
-  // ---------- Render Home View ----------
-  function renderSavedBookmarksHTML(q) {
-    const all = getBookmarksList();
-    const filtered = all.filter((b) => {
-      if (!q) return true;
-      const hay = `${b.title || ''} ${b.subtitle || ''} ${b.zh || ''} ${b.ko || ''} ${b.meditation || ''} ${b.prayer || ''} ${(b.bodyLines || []).join(' ')}`.toLowerCase();
-      return hay.includes(q);
-    });
-
-    $('notes-count').textContent = `저장 ${filtered.length}개`;
-
-    if (!filtered.length) {
-      return `
-        <div class="prose-card saved-empty">
-          ${
-            q
-              ? '검색어와 일치하는 저장 구절이 없습니다.'
-              : '아직 저장한 좋은 구절이 없습니다.<br/>아침 QT나 중국어 성경 구절에서 <strong>☆ 저장</strong>을 누르면 이곳에 모여 언제든 다시 듣고 공유할 수 있습니다.'
-          }
-        </div>
-      `;
+    if (!pick) {
+      stripEl.innerHTML = '';
+      heroEl.innerHTML = `<div class="prose-card saved-empty">등록된 아침 QT 노트가 없습니다.</div>`;
+      return;
     }
 
-    return filtered
+    const { note, item, dayIdx, autoDayIdx } = pick;
+    const days = note.qtDays || [];
+
+    // 1. Day Pills Strip
+    stripEl.innerHTML = days
+      .map((d, idx) => {
+        const active = idx === dayIdx;
+        const done = isChecked(d.id);
+        const label = extractDayPillLabel(d, idx);
+        const todaySuffix = idx === autoDayIdx ? ' · 오늘' : '';
+        return `
+          <button
+            type="button"
+            class="day-pill ${active ? 'active' : ''}"
+            data-pick-day="${idx}"
+            data-pick-note="${esc(note.id)}"
+            role="tab"
+            aria-selected="${active ? 'true' : 'false'}"
+          >
+            ${done ? '<span class="done-dot"></span>' : ''}
+            <span>${esc(label + todaySuffix)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    // 2. Focused Single-Screen Hero Card
+    const done = isChecked(item.id);
+    const cleanZh = esc(cleanChineseForTTS(item.zh));
+    const { ko, meditation } = resolveQtKoAndMeditation(note, item);
+    const cleanTitle = extractCleanDayTitle(item.heading);
+    const sharePayload = buildQtSharePayload(note, item);
+    const shareKey = registerSharePayload(sharePayload);
+    const saved = isBookmarked(sharePayload.bookmarkId);
+    const hasMemo = Boolean(getMemo(item.id));
+
+    heroEl.innerHTML = `
+      <div class="hero-card">
+        <div class="hero-top-meta">
+          <span class="hero-scripture-tag">${esc(note.scripture || note.sermonTitle || note.date)}</span>
+          <button type="button" class="hero-sermon-link" data-open-note="${esc(note.id)}" data-open-tab="sermon">
+            설교 전체 →
+          </button>
+        </div>
+        <h2 class="hero-day-title">${esc(cleanTitle)}</h2>
+
+        ${
+          item.zh
+            ? `<div class="zh-speech-box">
+                <div class="zh-large">${esc(item.zh)}</div>
+                ${item.pinyin ? `<div class="pinyin-line">${esc(item.pinyin)}</div>` : ''}
+                ${ko ? `<div class="zh-ko-line">${esc(ko)}</div>` : ''}
+                <div class="tts-bar">
+                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
+                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
+                  <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회</button>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="qt-reflection-stack">
+          ${
+            meditation
+              ? `<div class="qt-block-item">
+                  <span class="qt-tag-pill med">오늘 묵상</span>
+                  <div class="qt-block-text">${renderInline(meditation)}</div>
+                </div>`
+              : ''
+          }
+          ${
+            item.prayer
+              ? `<div class="qt-block-item">
+                  <span class="qt-tag-pill pray">아침 기도</span>
+                  <div class="qt-block-text">${renderInline(item.prayer)}</div>
+                </div>`
+              : ''
+          }
+        </div>
+
+        ${renderMemoBoxHTML(item.id)}
+
+        <div class="qt-action-grid">
+          <button type="button" class="qt-act-btn check ${done ? 'done' : ''}" data-toggle-check="${esc(item.id)}">
+            ${done ? '✓ 완료됨' : '○ QT완료'}
+          </button>
+          <button type="button" class="qt-act-btn ${hasMemo ? 'has-memo' : ''}" data-edit-memo="${esc(item.id)}">
+            ${hasMemo ? '✍️ 메모✓' : '✍️ 메모'}
+          </button>
+          <button type="button" class="qt-act-btn ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}">
+            ${saved ? '★ 저장됨' : '☆ 저장'}
+          </button>
+          <button type="button" class="qt-act-btn share" data-open-share="${shareKey}">
+            📤 공유
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- TAB 2: Render Sermon Notes List ----------
+  function renderNotesTab() {
+    const q = ($('search-input')?.value || '').trim().toLowerCase();
+    const filtered = (appData?.notes || []).filter((n) => {
+      if (!q) return true;
+      return (n.searchText || '').toLowerCase().includes(q);
+    });
+
+    $('notes-count').textContent = `총 ${filtered.length}편`;
+    const listEl = $('notes-list');
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="prose-card saved-empty">검색 결과가 없습니다.</div>`;
+    } else {
+      listEl.innerHTML = filtered
+        .map((n) => {
+          const totalDays = (n.qtDays || []).length;
+          const doneDays = (n.qtDays || []).filter((d) => isChecked(d.id)).length;
+          return `
+            <article class="note-card" data-open-note="${esc(n.id)}" data-open-tab="sermon">
+              <div class="note-card-top">
+                <div class="badge-group">
+                  ${n.category ? `<span class="cat-badge">${esc(n.category)}</span>` : ''}
+                  <span class="date-label">${esc(n.date)}</span>
+                </div>
+                ${
+                  totalDays > 0
+                    ? `<span class="qt-progress-pill">QT ${doneDays}/${totalDays}</span>`
+                    : ''
+                }
+              </div>
+              <h3 class="note-card-title">${esc(n.sermonTitle || n.title)}</h3>
+              <p class="note-card-scripture">📖 ${esc(n.scripture || '')}</p>
+              ${
+                n.confession
+                  ? `<div class="note-card-confession">${renderInline(n.confession)}</div>`
+                  : ''
+              }
+            </article>
+          `;
+        })
+        .join('');
+    }
+
+    if (appData?.generatedAt) {
+      const d = new Date(appData.generatedAt);
+      $('sync-timestamp').textContent = `최근 옵시디언 동기화: ${d.toLocaleDateString('ko-KR')} ${d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+  }
+
+  // ---------- TAB 3: Render Dedicated Chinese Study View ----------
+  function renderChineseSectionHTML(note, filterMode = 'all') {
+    const zhData = note.chineseParsed || {};
+    const blocks = [];
+
+    if ((filterMode === 'all' || filterMode === 'verses') && zhData.verses && zhData.verses.length) {
+      blocks.push(`
+        <div class="zh-section-block">
+          <h2 class="zh-block-title">📜 중국어 성경 본문</h2>
+          <div class="verse-card-list">
+            ${zhData.verses
+              .map((v, idx) => {
+                const cleanZh = esc(cleanChineseForTTS(v.zh));
+                const payload = buildVerseSharePayload(note, v, idx);
+                const shareKey = registerSharePayload(payload);
+                const saved = isBookmarked(payload.bookmarkId);
+                return `
+                  <div class="verse-card">
+                    <div class="verse-card-top">
+                      <span class="verse-num">${esc(/^\d+$/.test(String(v.verse)) ? `${v.verse}절` : v.verse)}</span>
+                      <div class="qt-day-actions">
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 듣기</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.7">🐢</button>
+                        <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="보관함 저장">${saved ? '★' : '☆'}</button>
+                        <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="구절 공유">📤</button>
+                      </div>
+                    </div>
+                    <div class="zh-large">${esc(v.zh)}</div>
+                    ${v.pinyin ? `<div class="pinyin-line">${esc(v.pinyin)}</div>` : ''}
+                    ${v.ko ? `<div class="meaning-line" style="font-size:0.9rem;color:var(--text-secondary)">${renderInline(v.ko)}</div>` : ''}
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    if ((filterMode === 'all' || filterMode === 'sentences') && zhData.sentences && zhData.sentences.length) {
+      blocks.push(`
+        <div class="zh-section-block">
+          <h2 class="zh-block-title">🗣️ 핵심 암송 문장</h2>
+          <div class="verse-card-list">
+            ${zhData.sentences
+              .map((s, idx) => {
+                const cleanZh = esc(cleanChineseForTTS(s.zh));
+                const payload = buildSentenceSharePayload(note, s, idx);
+                const shareKey = registerSharePayload(payload);
+                const saved = isBookmarked(payload.bookmarkId);
+                return `
+                  <div class="verse-card">
+                    <div class="verse-card-top">
+                      <span class="verse-num">핵심 ${idx + 1}</span>
+                      <div class="qt-day-actions">
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 발음</button>
+                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.82" data-repeat="3">🔁 3회</button>
+                        <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="보관함 저장">${saved ? '★' : '☆'}</button>
+                        <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="문장 공유">📤</button>
+                      </div>
+                    </div>
+                    <div class="zh-large">${esc(s.zh)}</div>
+                    ${s.pinyin ? `<div class="pinyin-line">${esc(s.pinyin)}</div>` : ''}
+                    ${s.ko ? `<div class="meaning-line" style="font-size:0.92rem;color:var(--text-secondary);font-weight:600">${esc(s.ko)}</div>` : ''}
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    if ((filterMode === 'all' || filterMode === 'vocab') && zhData.vocab && zhData.vocab.length) {
+      blocks.push(`
+        <div class="zh-section-block">
+          <h2 class="zh-block-title">🗂️ 필수 어휘 (${zhData.vocab.length})</h2>
+          <div class="vocab-grid">
+            ${zhData.vocab
+              .map((w) => {
+                const firstZh = cleanChineseForTTS(w.zh.split('/')[0]);
+                return `
+                  <div class="vocab-card">
+                    <div style="min-width:0">
+                      <div class="vocab-word">${esc(w.zh)}</div>
+                      ${w.pinyin ? `<div class="vocab-pinyin pinyin-line" style="margin:2px 0">${esc(w.pinyin)}</div>` : ''}
+                      <div class="vocab-meaning meaning-line">${esc(w.ko)}</div>
+                    </div>
+                    <button type="button" class="tts-btn" data-speak-zh="${esc(firstZh)}" data-rate="0.86">🔊</button>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    if (filterMode === 'all' && zhData.notes && zhData.notes.length) {
+      blocks.push(`<div class="prose-card">${zhData.notes.map((n) => `<blockquote><p>${renderInline(n)}</p></blockquote>`).join('')}</div>`);
+    }
+
+    if (!blocks.length) {
+      return `<div class="prose-card saved-empty">해당 분류의 중국어 학습 항목이 없습니다.</div>`;
+    }
+    return blocks.join('\n');
+  }
+
+  function renderChineseStudyTab() {
+    const notes = appData?.notes || [];
+    if (!notes.length) {
+      $('zh-note-strip').innerHTML = '';
+      $('zh-study-body').innerHTML = `<div class="prose-card saved-empty">학습할 말씀 노트가 없습니다.</div>`;
+      return;
+    }
+
+    if (!zhStudyNoteId || !notes.some((n) => n.id === zhStudyNoteId)) {
+      zhStudyNoteId = notes[0].id;
+    }
+    const targetNote = notes.find((n) => n.id === zhStudyNoteId) || notes[0];
+
+    $('zh-note-strip').innerHTML = notes
+      .map((n) => {
+        const active = n.id === targetNote.id;
+        const shortDate = (n.date || '').slice(5).replace('-', '/');
+        return `
+          <button type="button" class="day-pill ${active ? 'active' : ''}" data-zh-note="${esc(n.id)}">
+            <span>${esc((shortDate ? shortDate + ' ' : '') + (n.sermonTitle || n.title))}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    document.querySelectorAll('.zh-filter-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.zhFilter === zhStudyFilter);
+    });
+
+    syncLearningToggleUI();
+    $('zh-study-body').innerHTML = renderChineseSectionHTML(targetNote, zhStudyFilter);
+  }
+
+  // ---------- TAB 4: Render Saved Bookmarks & Personal Memos ----------
+  function collectPersonalMemosList() {
+    const memosMap = getMemosMap();
+    const entries = [];
+    for (const note of appData?.notes || []) {
+      for (const day of note.qtDays || []) {
+        const text = String(memosMap[day.id] || '').trim();
+        if (text) {
+          entries.push({ note, day, memoText: text });
+        }
+      }
+    }
+    return entries;
+  }
+
+  function renderSavedTab() {
+    document.querySelectorAll('[data-saved-filter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.savedFilter === savedSubTab);
+    });
+
+    const listEl = $('saved-list');
+
+    if (savedSubTab === 'memos') {
+      const memos = collectPersonalMemosList();
+      $('saved-total-label').textContent = `묵상 ${memos.length}개`;
+
+      if (!memos.length) {
+        listEl.innerHTML = `
+          <div class="prose-card saved-empty">
+            아직 작성한 한 줄 묵상이 없습니다.<br/>
+            <strong>오늘 QT</strong> 화면에서 <strong>✍️ 메모</strong>를 눌러 오늘의 적용이나 기도 제목을 남겨 보세요.
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = memos
+        .map(({ note, day, memoText }) => {
+          const payload = buildQtSharePayload(note, day);
+          const shareKey = registerSharePayload(payload);
+          return `
+            <div class="verse-card">
+              <div class="verse-card-top">
+                <span class="verse-num">${esc(note.date)} · ${esc(extractDayPillLabel(day, 0))}</span>
+                <div class="qt-day-actions">
+                  <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}">📤 공유</button>
+                </div>
+              </div>
+              <div style="font-weight:700;font-size:0.96rem;margin-bottom:6px">${esc(extractCleanDayTitle(day.heading))}</div>
+              <div class="qt-memo-display">
+                <div class="qt-memo-text"><strong>✍️ 내 묵상</strong> ${esc(memoText)}</div>
+              </div>
+              <div class="saved-card-footer">
+                <span class="date-label">${esc(note.sermonTitle || note.title)}</span>
+                <button type="button" class="hero-open-link" data-open-note="${esc(note.id)}" data-open-tab="qt">QT 보기 →</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+      return;
+    }
+
+    // Default: Saved Bookmarks
+    const items = getBookmarksList();
+    $('saved-total-label').textContent = `저장 ${items.length}개`;
+
+    if (!items.length) {
+      listEl.innerHTML = `
+        <div class="prose-card saved-empty">
+          아직 저장한 좋은 구절이 없습니다.<br/>
+          아침 QT나 중국어 성경 구절에서 <strong>☆ 저장</strong>을 누르면 이곳에 모여 언제든 다시 듣고 공유할 수 있습니다.
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = items
       .map((b) => {
         const shareKey = registerSharePayload(b);
         const cleanZh = esc(cleanChineseForTTS(b.zh || ''));
@@ -835,22 +1189,22 @@
                 <button type="button" class="icon-pill-sm bookmarked" data-toggle-bookmark="${shareKey}" title="저장 해제">★</button>
               </div>
             </div>
-            <div style="font-weight:700;font-size:0.98rem;margin:4px 0 6px">${esc(b.title || '')}</div>
+            <div style="font-weight:700;font-size:0.97rem;margin:2px 0 6px">${esc(b.title || '')}</div>
             ${b.zh ? `<div class="zh-large">${esc(b.zh)}</div>` : ''}
             ${b.pinyin ? `<div class="pinyin-line">${esc(b.pinyin)}</div>` : ''}
-            ${b.ko ? `<div class="meaning-line" style="font-size:0.92rem;color:var(--text-secondary);margin-top:4px">${esc(b.ko)}</div>` : ''}
-            ${b.meditation ? `<div class="qt-meta-row"><strong>묵상</strong>${esc(b.meditation)}</div>` : ''}
-            ${b.prayer ? `<div class="qt-meta-row"><strong>기도</strong>${esc(b.prayer)}</div>` : ''}
+            ${b.ko ? `<div class="meaning-line" style="font-size:0.91rem;color:var(--text-secondary);margin-top:4px">${esc(b.ko)}</div>` : ''}
+            ${b.meditation ? `<div class="qt-meta-row" style="margin-top:8px"><strong>묵상</strong>${esc(b.meditation)}</div>` : ''}
+            ${b.prayer ? `<div class="qt-meta-row" style="margin-top:6px"><strong>기도</strong>${esc(b.prayer)}</div>` : ''}
             ${
               b.bodyLines && b.bodyLines.length
-                ? `<div class="qt-meta-row" style="color:var(--text-secondary)">${b.bodyLines.map((l) => esc(l)).join('<br/>')}</div>`
+                ? `<div class="qt-meta-row" style="margin-top:6px;color:var(--text-secondary)">${b.bodyLines.map((l) => esc(l)).join('<br/>')}</div>`
                 : ''
             }
             <div class="saved-card-footer">
               <span class="date-label">${esc(b.subtitle || '')}</span>
               ${
                 b.noteId
-                  ? `<button type="button" class="hero-open-link" data-open-note="${esc(b.noteId)}" data-open-tab="${esc(b.noteTab || 'qt')}">원문 보기 →</button>`
+                  ? `<button type="button" class="hero-open-link" data-open-note="${esc(b.noteId)}" data-open-tab="${esc(b.noteTab || 'sermon')}">원문 보기 →</button>`
                   : ''
               }
             </div>
@@ -860,145 +1214,52 @@
       .join('');
   }
 
-  function renderHome(filterText = '') {
+  // ---------- Master Navigation Switcher ----------
+  function renderMainNavigation() {
     if (!appData) return;
-    resetShareRegistryIfHome();
+    trimShareRegistry();
     updateSavedCountBadge();
 
-    const q = filterText.trim().toLowerCase();
+    // Hide Detail View if no active note
+    const inDetail = Boolean(currentNoteId);
+    $('detail-view').classList.toggle('hidden', !inDetail);
+    $('detail-tabs').classList.toggle('hidden', !inDetail);
+    $('btn-back').classList.toggle('hidden', !inDetail);
+    $('brand-title').classList.toggle('hidden', inDetail);
 
-    // Update Home segmented buttons
-    $('home-tab-notes').classList.toggle('active', homeTab === 'notes');
-    $('home-tab-notes').setAttribute('aria-selected', homeTab === 'notes' ? 'true' : 'false');
-    $('home-tab-saved').classList.toggle('active', homeTab === 'saved');
-    $('home-tab-saved').setAttribute('aria-selected', homeTab === 'saved' ? 'true' : 'false');
+    $('tab-today-view').classList.toggle('hidden', inDetail || mainNavTab !== 'today');
+    $('tab-notes-view').classList.toggle('hidden', inDetail || mainNavTab !== 'notes');
+    $('tab-chinese-view').classList.toggle('hidden', inDetail || mainNavTab !== 'chinese');
+    $('tab-saved-view').classList.toggle('hidden', inDetail || mainNavTab !== 'saved');
 
-    // Hero Today QT Card (hide while searching or on Saved tab)
-    const heroEl = $('today-hero');
-    const todayPick = !q && homeTab === 'notes' ? findHeroQT() : null;
-    if (todayPick) {
-      const { note, item, dayIdx, isAutoToday } = todayPick;
-      const done = isChecked(item.id);
-      const cleanZh = esc(cleanChineseForTTS(item.zh));
-      const sharePayload = buildQtSharePayload(note, item);
-      const shareKey = registerSharePayload(sharePayload);
-      const saved = isBookmarked(sharePayload.bookmarkId);
-      const totalDays = (note.qtDays || []).length;
+    document.querySelectorAll('.btm-tab').forEach((btn) => {
+      btn.classList.toggle('active', !inDetail && btn.dataset.navTab === mainNavTab);
+    });
 
-      heroEl.innerHTML = `
-        <div class="hero-card">
-          <div class="hero-nav-row">
-            <div class="hero-eyebrow" style="margin-bottom:0">
-              <span>🌅 ${isAutoToday ? '오늘의 아침 QT' : `아침 QT (${dayIdx + 1}/${totalDays})`} · ${esc(note.scripture || note.date)}</span>
-            </div>
-            ${
-              totalDays > 1
-                ? `<div class="hero-stepper">
-                    <button type="button" class="step-mini-btn" data-hero-step="-1" aria-label="이전 날 QT">‹</button>
-                    ${!isAutoToday ? `<button type="button" class="step-mini-btn" data-hero-today="1">오늘</button>` : ''}
-                    <button type="button" class="step-mini-btn" data-hero-step="1" aria-label="다음 날 QT">›</button>
-                  </div>`
-                : ''
-            }
-          </div>
-          <h2 class="hero-day-title">${esc(item.heading)}</h2>
-          ${
-            item.zh
-              ? `<div class="zh-speech-box">
-                  <div class="zh-large">${esc(item.zh)}</div>
-                  ${item.pinyin ? `<div class="pinyin-line">${esc(item.pinyin)}</div>` : ''}
-                  <div class="tts-bar">
-                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
-                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
-                    <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.85" data-repeat="3">🔁 3회</button>
-                  </div>
-                </div>`
-              : ''
-          }
-          ${item.meditation ? `<div class="qt-meta-row"><strong>묵상</strong>${renderInline(item.meditation)}</div>` : ''}
-          ${item.prayer ? `<div class="qt-meta-row"><strong>기도</strong>${renderInline(item.prayer)}</div>` : ''}
-          ${renderMemoBoxHTML(item.id)}
-          <div class="hero-actions">
-            <button type="button" class="check-pill ${done ? 'done' : ''}" data-toggle-check="${esc(item.id)}">
-              ${done ? '✓ QT완료' : '○ QT완료'}
-            </button>
-            <div class="hero-actions-right">
-              <button type="button" class="action-chip-btn ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 보관">
-                ${saved ? '★ 저장' : '☆ 저장'}
-              </button>
-              <button type="button" class="action-chip-btn share-accent" data-open-share="${shareKey}">
-                📤 공유
-              </button>
-              <button type="button" class="hero-open-link" data-open-note="${esc(note.id)}">전체 →</button>
-            </div>
-          </div>
-        </div>
-      `;
-      heroEl.classList.remove('hidden');
-    } else {
-      heroEl.innerHTML = '';
-      heroEl.classList.add('hidden');
-    }
-
-    const listEl = $('notes-list');
-    const savedEl = $('saved-list');
-
-    if (homeTab === 'saved') {
-      listEl.classList.add('hidden');
-      savedEl.classList.remove('hidden');
-      savedEl.innerHTML = renderSavedBookmarksHTML(q);
-    } else {
-      savedEl.classList.add('hidden');
-      listEl.classList.remove('hidden');
-
-      const filtered = appData.notes.filter((n) => {
-        if (!q) return true;
-        return (n.searchText || '').toLowerCase().includes(q);
-      });
-
-      $('notes-count').textContent = `총 ${filtered.length}편`;
-
-      if (!filtered.length) {
-        listEl.innerHTML = `<div class="prose-card" style="text-align:center;color:var(--text-muted)">검색 결과가 없습니다.</div>`;
-      } else {
-        listEl.innerHTML = filtered
-          .map((n) => {
-            const totalDays = (n.qtDays || []).length;
-            const doneDays = (n.qtDays || []).filter((d) => isChecked(d.id)).length;
-            return `
-              <article class="note-card" data-open-note="${esc(n.id)}">
-                <div class="note-card-top">
-                  <div class="badge-group">
-                    ${n.category ? `<span class="cat-badge">${esc(n.category)}</span>` : ''}
-                    <span class="date-label">${esc(n.date)}</span>
-                  </div>
-                  ${
-                    totalDays > 0
-                      ? `<span class="qt-progress-pill">QT ${doneDays}/${totalDays}</span>`
-                      : ''
-                  }
-                </div>
-                <h3 class="note-card-title">${esc(n.sermonTitle || n.title)}</h3>
-                <p class="note-card-scripture">📖 ${esc(n.scripture || '')}</p>
-                ${
-                  n.confession
-                    ? `<div class="note-card-confession">${renderInline(n.confession)}</div>`
-                    : ''
-                }
-              </article>
-            `;
-          })
-          .join('');
+    if (inDetail) {
+      const note = appData.notes.find((n) => n.id === currentNoteId);
+      if (note) {
+        updateDetailTabUI();
+        renderDetailTabContent(note);
       }
+      return;
     }
 
-    if (appData.generatedAt) {
-      const d = new Date(appData.generatedAt);
-      $('sync-timestamp').textContent = `최근 옵시디언 동기화: ${d.toLocaleDateString('ko-KR')} ${d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`;
-    }
+    if (mainNavTab === 'today') renderTodayTab();
+    else if (mainNavTab === 'notes') renderNotesTab();
+    else if (mainNavTab === 'chinese') renderChineseStudyTab();
+    else if (mainNavTab === 'saved') renderSavedTab();
   }
 
-  // ---------- Render Detail View ----------
+  function switchMainTab(tab) {
+    currentNoteId = null;
+    mainNavTab = tab;
+    hideSelectionBar();
+    renderMainNavigation();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // ---------- Detail View Rendering ----------
   function renderDetailHeader(note) {
     const sermonSharePayload = buildSermonSummarySharePayload(note);
     const shareKey = registerSharePayload(sermonSharePayload);
@@ -1026,38 +1287,19 @@
     `;
   }
 
-  function openNote(noteId, tab = 'qt') {
+  function openNote(noteId, tab = 'sermon') {
     const note = (appData?.notes || []).find((n) => n.id === noteId);
     if (!note) return;
-
     currentNoteId = noteId;
     currentTab = tab;
-
-    if (currentTab === 'qt' && (!note.qtDays || !note.qtDays.length)) {
-      currentTab = 'all';
-    }
-
-    $('home-view').classList.add('hidden');
-    $('detail-view').classList.remove('hidden');
-    $('btn-back').classList.remove('hidden');
-    $('brand-title').classList.add('hidden');
-    $('detail-tabs').classList.remove('hidden');
-
-    renderDetailHeader(note);
-    updateDetailTabUI();
-    renderDetailTabContent(note);
+    renderMainNavigation();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function closeNote() {
     currentNoteId = null;
     hideSelectionBar();
-    $('detail-view').classList.add('hidden');
-    $('home-view').classList.remove('hidden');
-    $('btn-back').classList.add('hidden');
-    $('brand-title').classList.remove('hidden');
-    $('detail-tabs').classList.add('hidden');
-    renderHome($('search-input').value);
+    renderMainNavigation();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
@@ -1066,18 +1308,8 @@
       btn.classList.toggle('active', btn.dataset.tab === currentTab);
     });
     const zhCtrl = $('chinese-controls');
-    if (currentTab === 'chinese' || currentTab === 'qt' || currentTab === 'all') {
-      zhCtrl.classList.toggle('hidden', currentTab === 'sermon');
-    } else {
-      zhCtrl.classList.add('hidden');
-    }
-    $('toggle-pinyin').classList.toggle('active', showPinyin);
-    $('toggle-pinyin').textContent = showPinyin ? '병음 표시 ON' : '병음 숨김 (암송)';
-    $('toggle-meaning').classList.toggle('active', showMeaning);
-    $('toggle-meaning').textContent = showMeaning ? '한국어 뜻 ON' : '뜻 가리기 (터치시 확인)';
-
-    document.body.classList.toggle('hide-pinyin', !showPinyin);
-    document.body.classList.toggle('hide-meaning', !showMeaning);
+    zhCtrl.classList.toggle('hidden', currentTab === 'sermon');
+    syncLearningToggleUI();
   }
 
   function renderQTListHTML(note) {
@@ -1090,24 +1322,23 @@
           .map((item) => {
             const done = isChecked(item.id);
             const cleanZh = esc(cleanChineseForTTS(item.zh));
+            const { ko, meditation } = resolveQtKoAndMeditation(note, item);
             const sharePayload = buildQtSharePayload(note, item);
             const shareKey = registerSharePayload(sharePayload);
             const saved = isBookmarked(sharePayload.bookmarkId);
+            const hasMemo = Boolean(getMemo(item.id));
 
             return `
               <div class="qt-day-card ${done ? 'completed' : ''}" data-day-card="${esc(item.id)}">
                 <div class="qt-day-top">
-                  <div class="qt-day-head" data-toggle-check="${esc(item.id)}" style="flex:1">
+                  <div class="qt-day-head" data-toggle-check="${esc(item.id)}">
                     <span class="qt-checkbox">${done ? '✓' : ''}</span>
                     <div class="qt-day-heading">${esc(item.heading)}</div>
                   </div>
                   <div class="qt-day-actions">
-                    <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">
-                      ${saved ? '★' : '☆'}
-                    </button>
-                    <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 QT 공유">
-                      📤 공유
-                    </button>
+                    <button type="button" class="icon-pill-sm" data-edit-memo="${esc(item.id)}" title="한 줄 묵상 메모">${hasMemo ? '✍️✓' : '✍️'}</button>
+                    <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">${saved ? '★' : '☆'}</button>
+                    <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 QT 공유">📤</button>
                   </div>
                 </div>
                 ${
@@ -1115,6 +1346,7 @@
                     ? `<div class="zh-speech-box">
                         <div class="zh-large">${esc(item.zh)}</div>
                         ${item.pinyin ? `<div class="pinyin-line">${esc(item.pinyin)}</div>` : ''}
+                        ${ko ? `<div class="zh-ko-line">${esc(ko)}</div>` : ''}
                         <div class="tts-bar">
                           <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.92">🔊 발음</button>
                           <button type="button" class="tts-btn" data-speak-zh="${cleanZh}" data-rate="0.72">🐢 느리게</button>
@@ -1123,8 +1355,18 @@
                       </div>`
                     : ''
                 }
-                ${item.meditation ? `<div class="qt-meta-row"><strong>묵상</strong>${renderInline(item.meditation)}</div>` : ''}
-                ${item.prayer ? `<div class="qt-meta-row"><strong>기도</strong>${renderInline(item.prayer)}</div>` : ''}
+                <div class="qt-reflection-stack">
+                  ${
+                    meditation
+                      ? `<div class="qt-block-item"><span class="qt-tag-pill med">오늘 묵상</span><div class="qt-block-text">${renderInline(meditation)}</div></div>`
+                      : ''
+                  }
+                  ${
+                    item.prayer
+                      ? `<div class="qt-block-item"><span class="qt-tag-pill pray">아침 기도</span><div class="qt-block-text">${renderInline(item.prayer)}</div></div>`
+                      : ''
+                  }
+                </div>
                 ${renderMemoBoxHTML(item.id)}
               </div>
             `;
@@ -1134,131 +1376,22 @@
     `;
   }
 
-  function renderChineseSectionHTML(note) {
-    const zhData = note.chineseParsed || {};
-    const blocks = [];
-
-    // 1. Bible Verses Cards
-    if (zhData.verses && zhData.verses.length) {
-      blocks.push(`
-        <div class="zh-section-block">
-          <h2 class="zh-block-title">📜 중국어 성경 본문</h2>
-          <div class="verse-card-list">
-            ${zhData.verses
-              .map((v, idx) => {
-                const cleanZh = esc(cleanChineseForTTS(v.zh));
-                const payload = buildVerseSharePayload(note, v, idx);
-                const shareKey = registerSharePayload(payload);
-                const saved = isBookmarked(payload.bookmarkId);
-                return `
-                  <div class="verse-card">
-                    <div class="verse-card-top">
-                      <span class="verse-num">${esc(/^\d+$/.test(String(v.verse)) ? `${v.verse}절` : v.verse)}</span>
-                      <div class="qt-day-actions">
-                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 듣기</button>
-                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.7">🐢</button>
-                        <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">${saved ? '★' : '☆'}</button>
-                        <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 구절 공유">📤</button>
-                      </div>
-                    </div>
-                    <div class="zh-large">${esc(v.zh)}</div>
-                    ${v.pinyin ? `<div class="pinyin-line">${esc(v.pinyin)}</div>` : ''}
-                    ${v.ko ? `<div class="meaning-line" style="font-size:0.9rem;color:var(--text-secondary)">${renderInline(v.ko)}</div>` : ''}
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `);
-    }
-
-    // 2. Key Sentences for Memorization
-    if (zhData.sentences && zhData.sentences.length) {
-      blocks.push(`
-        <div class="zh-section-block">
-          <h2 class="zh-block-title">🗣️ 핵심 암송 문장</h2>
-          <div class="verse-card-list">
-            ${zhData.sentences
-              .map((s, idx) => {
-                const cleanZh = esc(cleanChineseForTTS(s.zh));
-                const payload = buildSentenceSharePayload(note, s, idx);
-                const shareKey = registerSharePayload(payload);
-                const saved = isBookmarked(payload.bookmarkId);
-                return `
-                  <div class="verse-card">
-                    <div class="verse-card-top">
-                      <span class="verse-num">핵심 ${idx + 1}</span>
-                      <div class="qt-day-actions">
-                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.9">🔊 발음</button>
-                        <button type="button" class="icon-pill-sm" data-speak-zh="${cleanZh}" data-rate="0.82" data-repeat="3">🔁 3회</button>
-                        <button type="button" class="icon-pill-sm ${saved ? 'bookmarked' : ''}" data-toggle-bookmark="${shareKey}" title="좋은 구절 저장">${saved ? '★' : '☆'}</button>
-                        <button type="button" class="icon-pill-sm share-btn" data-open-share="${shareKey}" title="이 문장 공유">📤</button>
-                      </div>
-                    </div>
-                    <div class="zh-large">${esc(s.zh)}</div>
-                    ${s.pinyin ? `<div class="pinyin-line">${esc(s.pinyin)}</div>` : ''}
-                    ${s.ko ? `<div class="meaning-line" style="font-size:0.92rem;color:var(--text-secondary);font-weight:600">${esc(s.ko)}</div>` : ''}
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `);
-    }
-
-    // 3. Vocabulary Flashcards
-    if (zhData.vocab && zhData.vocab.length) {
-      blocks.push(`
-        <div class="zh-section-block">
-          <h2 class="zh-block-title">🗂️ 필수 어휘</h2>
-          <div class="vocab-grid">
-            ${zhData.vocab
-              .map((w) => {
-                const firstZh = cleanChineseForTTS(w.zh.split('/')[0]);
-                return `
-                  <div class="vocab-card">
-                    <div>
-                      <div class="vocab-word">${esc(w.zh)}</div>
-                      ${w.pinyin ? `<div class="vocab-pinyin pinyin-line" style="margin:2px 0">${esc(w.pinyin)}</div>` : ''}
-                      <div class="vocab-meaning meaning-line">${esc(w.ko)}</div>
-                    </div>
-                    <button type="button" class="tts-btn" data-speak-zh="${esc(firstZh)}" data-rate="0.86">🔊</button>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      `);
-    }
-
-    if (!blocks.length && note.sections.chinese) {
-      return `<div class="prose-card">${renderMarkdownBlocks(note.sections.chinese)}</div>`;
-    }
-    if (zhData.notes && zhData.notes.length) {
-      blocks.push(`<div class="prose-card">${zhData.notes.map((n) => `<blockquote><p>${renderInline(n)}</p></blockquote>`).join('')}</div>`);
-    }
-    return blocks.join('\n');
-  }
-
   function renderDetailTabContent(note) {
     renderDetailHeader(note);
     const body = $('detail-body');
     if (currentTab === 'qt') {
       body.innerHTML = renderQTListHTML(note);
     } else if (currentTab === 'chinese') {
-      body.innerHTML = renderChineseSectionHTML(note);
+      body.innerHTML = renderChineseSectionHTML(note, 'all');
     } else if (currentTab === 'sermon') {
       body.innerHTML = `<div class="prose-card">${renderMarkdownBlocks(note.sections.sermon || note.cleanBody, note)}</div>`;
     } else {
       body.innerHTML = `
-        <div class="prose-card" style="margin-bottom:18px">
+        <div class="prose-card" style="margin-bottom:16px">
           <h2>📖 1. 성경 공부 & 설교 핵심 정리</h2>
           ${renderMarkdownBlocks(note.sections.sermon || '', note)}
         </div>
-        ${renderChineseSectionHTML(note)}
+        ${renderChineseSectionHTML(note, 'all')}
         <h2 class="zh-block-title">🌅 3. 매일 아침 QT 체크리스트</h2>
         ${renderQTListHTML(note)}
       `;
@@ -1297,7 +1430,7 @@
     const bodyLines = Array.isArray(p.bodyLines) ? p.bodyLines : [];
 
     return {
-      badge: p.badge || '✝ 말씀 · QT 나눔',
+      badge: p.badge || '말씀 · QT 나눔',
       title: p.title || '',
       subtitle: p.subtitle || '',
       zh: showZh ? p.zh : '',
@@ -1328,25 +1461,15 @@
       for (const bl of f.bodyLines) lines.push(bl);
       lines.push('');
     }
-
     if (f.meditation) {
-      lines.push(`💭 묵상`);
-      lines.push(f.meditation);
-      lines.push('');
+      lines.push('💭 묵상', f.meditation, '');
     }
-
     if (f.prayer) {
-      lines.push(`🙏 기도`);
-      lines.push(f.prayer);
-      lines.push('');
+      lines.push('🙏 기도', f.prayer, '');
     }
-
     if (f.memo) {
-      lines.push(`✍️ 한 줄 묵상`);
-      lines.push(f.memo);
-      lines.push('');
+      lines.push('✍️ 한 줄 묵상', f.memo, '');
     }
-
     if (f.subtitle) {
       lines.push(`— ${f.subtitle}`);
     }
@@ -1354,7 +1477,6 @@
     return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  // Smart CJK + Latin/Pinyin Line Wrapper for Canvas
   function wrapCanvasText(ctx, text, maxWidth) {
     const paragraphs = String(text || '').split(/\r?\n/);
     const result = [];
@@ -1366,8 +1488,6 @@
         result.push('');
         continue;
       }
-
-      // Tokenize: keep Latin/Pinyin/number words intact with trailing space, split CJK char-by-char
       const tokens =
         trimmed.match(/[A-Za-zÀ-ÿĀ-žǎǐǒǔǚǘǜāēīōūǖ0-9'’“”"/-]+\s*|[\uac00-\ud7a3]+\s*|./gu) || [];
 
@@ -1376,7 +1496,6 @@
         const tok = tokens[i];
         const test = line + tok;
         if (ctx.measureText(test).width <= maxWidth || !line) {
-          // If a single long Korean/Latin token overflows empty line, break by char
           if (!line && ctx.measureText(tok).width > maxWidth) {
             let sub = '';
             for (const ch of tok) {
@@ -1392,7 +1511,6 @@
             line = test;
           }
         } else {
-          // Prevent orphan closing punctuation at start of new line
           if (closingPunct.test(tok.trim()) && line.length > 1) {
             line += tok.trim();
             result.push(line.trimEnd());
@@ -1477,7 +1595,7 @@
     if (!f) return;
 
     const palette = CARD_THEMES[shareState.cardTheme] || CARD_THEMES.forest;
-    const dpr = 2; // Crisp 1080px Retina output
+    const dpr = 2;
     const W = 540;
     const outerPad = 22;
     const cardX = outerPad;
@@ -1488,10 +1606,8 @@
 
     const fontSans = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "PingFang SC", sans-serif';
     const fontZh = '"PingFang SC", "Hiragino Sans GB", "Apple SD Gothic Neo", sans-serif';
-
     const ctx = canvas.getContext('2d');
 
-    // Measure pass to compute dynamic card height
     ctx.font = `700 20px ${fontSans}`;
     const titleLines = f.title ? wrapCanvasText(ctx, f.title, contentW) : [];
 
@@ -1508,7 +1624,7 @@
     const hasQuoteBox = zhLines.length > 0 || pyLines.length > 0 || koLines.length > 0;
     let quoteBoxH = 0;
     if (hasQuoteBox) {
-      quoteBoxH += 28; // top+bottom padding
+      quoteBoxH += 28;
       if (zhLines.length) quoteBoxH += zhLines.length * 33;
       if (pyLines.length) quoteBoxH += (zhLines.length ? 7 : 0) + pyLines.length * 22;
       if (koLines.length) quoteBoxH += (zhLines.length || pyLines.length ? 11 : 0) + koLines.length * 26;
@@ -1517,40 +1633,21 @@
     ctx.font = `500 15.5px ${fontSans}`;
     const bodyWrapped = [];
     for (const bl of f.bodyLines) {
-      const wLines = wrapCanvasText(ctx, bl, contentW);
-      bodyWrapped.push(...wLines);
+      bodyWrapped.push(...wrapCanvasText(ctx, bl, contentW));
     }
 
     const sections = [];
-    if (f.meditation) {
-      ctx.font = `500 15.5px ${fontSans}`;
-      sections.push({ label: '묵상', lines: wrapCanvasText(ctx, f.meditation, contentW) });
-    }
-    if (f.prayer) {
-      ctx.font = `500 15.5px ${fontSans}`;
-      sections.push({ label: '기도', lines: wrapCanvasText(ctx, f.prayer, contentW) });
-    }
-    if (f.memo) {
-      ctx.font = `500 15.5px ${fontSans}`;
-      sections.push({ label: '나의 한 줄 묵상', lines: wrapCanvasText(ctx, f.memo, contentW) });
-    }
+    if (f.meditation) sections.push({ label: '묵상', lines: wrapCanvasText(ctx, f.meditation, contentW) });
+    if (f.prayer) sections.push({ label: '기도', lines: wrapCanvasText(ctx, f.prayer, contentW) });
+    if (f.memo) sections.push({ label: '나의 한 줄 묵상', lines: wrapCanvasText(ctx, f.memo, contentW) });
 
-    // Sum total height
-    let cursorY = outerPad + 30; // top card padding
-    cursorY += 26; // cross + badge row
-    if (titleLines.length) {
-      cursorY += 10 + titleLines.length * 28;
-    }
-    if (hasQuoteBox) {
-      cursorY += 16 + quoteBoxH;
-    }
-    if (bodyWrapped.length) {
-      cursorY += 16 + bodyWrapped.length * 25;
-    }
-    for (const sec of sections) {
-      cursorY += 16 + 24 + sec.lines.length * 24.5;
-    }
-    cursorY += 24 + 34; // divider + footer
+    let cursorY = outerPad + 30 + 26;
+    if (titleLines.length) cursorY += 10 + titleLines.length * 28;
+    if (hasQuoteBox) cursorY += 16 + quoteBoxH;
+    if (bodyWrapped.length) cursorY += 16 + bodyWrapped.length * 25;
+    for (const sec of sections) cursorY += 16 + 24 + sec.lines.length * 24.5;
+    cursorY += 24 + 34;
+
     const cardH = cursorY - outerPad;
     const H = cardH + outerPad * 2;
 
@@ -1558,14 +1655,12 @@
     canvas.height = Math.round(H * dpr);
     ctx.scale(dpr, dpr);
 
-    // 1. Outer Background Gradient
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, palette.outerTop);
     grad.addColorStop(1, palette.outerBottom);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Card Surface & Double Frame
     drawRoundedRect(ctx, cardX, outerPad, cardW, cardH, 20);
     ctx.fillStyle = palette.cardBg;
     ctx.fill();
@@ -1578,7 +1673,6 @@
     ctx.strokeStyle = palette.innerBorder;
     ctx.stroke();
 
-    // 3. Top Badge Row (Vector Gold Cross + Badge)
     let y = outerPad + 32;
     ctx.strokeStyle = palette.gold;
     ctx.lineWidth = 2;
@@ -1597,7 +1691,6 @@
     ctx.fillText(cleanBadge, contentX + 19, y + 2);
     y += 26;
 
-    // 4. Title
     if (titleLines.length) {
       y += 8;
       ctx.fillStyle = palette.text;
@@ -1608,7 +1701,6 @@
       }
     }
 
-    // 5. Scripture / Quote Highlight Box
     if (hasQuoteBox) {
       y += 14;
       drawRoundedRect(ctx, contentX, y, contentW, quoteBoxH, 13);
@@ -1629,7 +1721,6 @@
           qy += 33;
         }
       }
-
       if (pyLines.length) {
         if (zhLines.length) qy += 6;
         ctx.fillStyle = palette.gold;
@@ -1639,7 +1730,6 @@
           qy += 22;
         }
       }
-
       if (koLines.length) {
         if (zhLines.length || pyLines.length) qy += 10;
         ctx.fillStyle = zhLines.length ? palette.textSub : palette.text;
@@ -1649,11 +1739,9 @@
           qy += 26;
         }
       }
-
       y += quoteBoxH;
     }
 
-    // 6. Body Lines (Sermon summary / Selected passage)
     if (bodyWrapped.length) {
       y += 16;
       ctx.fillStyle = palette.textSub;
@@ -1664,7 +1752,6 @@
       }
     }
 
-    // 7. Meditation / Prayer / Personal Memo
     for (const sec of sections) {
       y += 15;
       ctx.font = `700 12.5px ${fontSans}`;
@@ -1684,7 +1771,6 @@
       }
     }
 
-    // 8. Footer Divider & Attribution
     y += 18;
     ctx.beginPath();
     ctx.moveTo(contentX, y);
@@ -1697,9 +1783,7 @@
     ctx.fillStyle = palette.textMuted;
     ctx.font = `600 12.5px ${fontSans}`;
     const leftFooter = f.subtitle || shareState.payload.dateLabel || '';
-    if (leftFooter) {
-      ctx.fillText(leftFooter.slice(0, 38), contentX, y);
-    }
+    if (leftFooter) ctx.fillText(leftFooter.slice(0, 38), contentX, y);
 
     const brand = '말씀 · 중국어 QT';
     const bw = ctx.measureText(brand).width;
@@ -1715,7 +1799,6 @@
     const hasMedOrPray = Boolean(p.meditation || p.prayer);
     const hasMemo = Boolean(p.memoDayId && getMemo(p.memoDayId));
 
-    // View mode tabs
     document.querySelectorAll('.share-view-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.shareView === shareState.view);
     });
@@ -1724,7 +1807,6 @@
     $('share-theme-bar').classList.toggle('hidden', shareState.view !== 'card');
     $('share-text-preview').classList.toggle('hidden', shareState.view !== 'text');
 
-    // Language & content option visibility
     $('share-lang-group').classList.toggle('hidden', !hasZh);
     $('share-opt-pinyin').classList.toggle('hidden', !hasZh || shareState.lang === 'ko');
     $('share-opt-meditation').classList.toggle('hidden', !hasMedOrPray || shareState.lang === 'zh');
@@ -1775,7 +1857,7 @@
         return true;
       }
     } catch {
-      // Fallback below
+      // Fallback
     }
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -1850,7 +1932,9 @@
   function buildCarTracks(mode) {
     const targetNote = currentNoteId
       ? appData.notes.find((n) => n.id === currentNoteId)
-      : appData.notes[0];
+      : mainNavTab === 'chinese' && zhStudyNoteId
+        ? appData.notes.find((n) => n.id === zhStudyNoteId) || appData.notes[0]
+        : appData.notes[0];
     if (!targetNote) return [];
 
     const tracks = [];
@@ -1861,11 +1945,12 @@
 
       if (todayPick && todayPick.item) {
         const it = todayPick.item;
+        const { meditation } = resolveQtKoAndMeditation(todayPick.note, it);
         tracks.push({
-          title: it.heading,
+          title: extractCleanDayTitle(it.heading),
           subtitle: `${todayPick.note.sermonTitle} (${todayPick.note.scripture})`,
           steps: [
-            { lang: 'ko-KR', text: `오늘의 아침 큐티. ${it.heading}` },
+            { lang: 'ko-KR', text: `오늘의 아침 큐티. ${extractCleanDayTitle(it.heading)}` },
             ...(it.zh
               ? [
                   { lang: 'ko-KR', text: '중국어 문장을 세 번 함께 낭독합니다.' },
@@ -1874,25 +1959,26 @@
                   { lang: 'zh-CN', text: cleanChineseForTTS(it.zh), pause: 800 }
                 ]
               : []),
-            ...(it.meditation ? [{ lang: 'ko-KR', text: `오늘의 묵상 질문. ${it.meditation}`, pause: 1000 }] : []),
+            ...(meditation ? [{ lang: 'ko-KR', text: `오늘의 묵상 질문. ${meditation}`, pause: 1000 }] : []),
             ...(it.prayer ? [{ lang: 'ko-KR', text: `함께 드리는 아침 기도. ${it.prayer}` }] : [])
           ]
         });
       }
       for (const d of targetNote.qtDays || []) {
         if (todayPick && todayPick.item && d.id === todayPick.item.id) continue;
+        const { meditation } = resolveQtKoAndMeditation(targetNote, d);
         tracks.push({
-          title: d.heading,
+          title: extractCleanDayTitle(d.heading),
           subtitle: targetNote.sermonTitle,
           steps: [
-            { lang: 'ko-KR', text: d.heading },
+            { lang: 'ko-KR', text: extractCleanDayTitle(d.heading) },
             ...(d.zh
               ? [
                   { lang: 'zh-CN', text: cleanChineseForTTS(d.zh), pause: 800 },
                   { lang: 'zh-CN', text: cleanChineseForTTS(d.zh), pause: 800 }
                 ]
               : []),
-            ...(d.meditation ? [{ lang: 'ko-KR', text: `묵상. ${d.meditation}`, pause: 800 }] : []),
+            ...(meditation ? [{ lang: 'ko-KR', text: `묵상. ${meditation}`, pause: 800 }] : []),
             ...(d.prayer ? [{ lang: 'ko-KR', text: `기도. ${d.prayer}` }] : [])
           ]
         });
@@ -1984,9 +2070,7 @@
         const rate = step.lang === 'zh-CN' ? carState.rate : Math.min(carState.rate + 0.12, 1.08);
         await speakOnce(step.text, step.lang, rate);
         if (!carState.playing || token !== carState.sessionToken) return;
-        if (step.pause) {
-          await new Promise((r) => setTimeout(r, step.pause));
-        }
+        if (step.pause) await new Promise((r) => setTimeout(r, step.pause));
       }
       if (!carState.playing || token !== carState.sessionToken) return;
       await new Promise((r) => setTimeout(r, 700));
@@ -2006,9 +2090,7 @@
     carState.tracks = buildCarTracks(carState.mode);
     carState.index = 0;
     updateCarUI();
-    if (autoPlay && carState.tracks.length) {
-      runCarLoop();
-    }
+    if (autoPlay && carState.tracks.length) runCarLoop();
   }
 
   function closeCarPlayer() {
@@ -2037,7 +2119,8 @@
     $('lock-screen').classList.add('hidden');
     $('lock-screen').setAttribute('aria-hidden', 'true');
     $('app-shell').classList.remove('hidden');
-    renderHome();
+    syncLearningToggleUI();
+    renderMainNavigation();
   }
 
   async function boot() {
@@ -2075,15 +2158,6 @@
     showLockScreen();
   }
 
-  function rerenderActiveView() {
-    if (currentNoteId) {
-      const note = appData.notes.find((n) => n.id === currentNoteId);
-      if (note) renderDetailTabContent(note);
-    } else {
-      renderHome($('search-input').value);
-    }
-  }
-
   // ---------- Event Listeners ----------
   document.addEventListener('DOMContentLoaded', () => {
     boot();
@@ -2109,7 +2183,7 @@
       }
     });
 
-    // Global delegated clicks
+    // Global Delegated Clicks
     document.body.addEventListener('click', (e) => {
       const speakBtn = e.target.closest('[data-speak-zh]');
       if (speakBtn) {
@@ -2121,11 +2195,63 @@
         return;
       }
 
+      const navBtn = e.target.closest('[data-nav-tab]');
+      if (navBtn) {
+        switchMainTab(navBtn.getAttribute('data-nav-tab'));
+        return;
+      }
+
+      const pickDayBtn = e.target.closest('[data-pick-day]');
+      if (pickDayBtn) {
+        const idx = parseInt(pickDayBtn.getAttribute('data-pick-day'), 10);
+        const nid = pickDayBtn.getAttribute('data-pick-note');
+        editingMemoDayId = null;
+        heroCursor = { noteId: nid, dayIdx: idx };
+        renderTodayTab();
+        return;
+      }
+
+      const zhNoteBtn = e.target.closest('[data-zh-note]');
+      if (zhNoteBtn) {
+        zhStudyNoteId = zhNoteBtn.getAttribute('data-zh-note');
+        renderChineseStudyTab();
+        return;
+      }
+
+      const zhFilterBtn = e.target.closest('[data-zh-filter]');
+      if (zhFilterBtn) {
+        zhStudyFilter = zhFilterBtn.getAttribute('data-zh-filter');
+        renderChineseStudyTab();
+        return;
+      }
+
+      const savedFilterBtn = e.target.closest('[data-saved-filter]');
+      if (savedFilterBtn) {
+        savedSubTab = savedFilterBtn.getAttribute('data-saved-filter');
+        renderSavedTab();
+        return;
+      }
+
+      const togglePyBtn = e.target.closest('[data-toggle-pinyin]');
+      if (togglePyBtn) {
+        showPinyin = !showPinyin;
+        localStorage.setItem(STORAGE_KEYS.PINYIN, showPinyin ? '1' : '0');
+        syncLearningToggleUI();
+        return;
+      }
+
+      const toggleMeanBtn = e.target.closest('[data-toggle-meaning]');
+      if (toggleMeanBtn) {
+        showMeaning = !showMeaning;
+        localStorage.setItem(STORAGE_KEYS.MEANING, showMeaning ? '1' : '0');
+        syncLearningToggleUI();
+        return;
+      }
+
       const shareBtn = e.target.closest('[data-open-share]');
       if (shareBtn) {
         e.stopPropagation();
-        const key = shareBtn.getAttribute('data-open-share');
-        const payload = shareRegistry.get(key);
+        const payload = shareRegistry.get(shareBtn.getAttribute('data-open-share'));
         if (payload) openShareModal(payload);
         return;
       }
@@ -2133,39 +2259,26 @@
       const bmBtn = e.target.closest('[data-toggle-bookmark]');
       if (bmBtn) {
         e.stopPropagation();
-        const key = bmBtn.getAttribute('data-toggle-bookmark');
-        const payload = shareRegistry.get(key);
+        const payload = shareRegistry.get(bmBtn.getAttribute('data-toggle-bookmark'));
         if (payload) {
           toggleBookmark(payload);
-          rerenderActiveView();
+          renderMainNavigation();
         }
-        return;
-      }
-
-      const heroStepBtn = e.target.closest('[data-hero-step]');
-      if (heroStepBtn) {
-        e.stopPropagation();
-        stepHeroDay(parseInt(heroStepBtn.getAttribute('data-hero-step'), 10));
-        return;
-      }
-
-      const heroTodayBtn = e.target.closest('[data-hero-today]');
-      if (heroTodayBtn) {
-        e.stopPropagation();
-        heroCursor = null;
-        renderHome($('search-input').value);
         return;
       }
 
       const editMemoBtn = e.target.closest('[data-edit-memo]');
       if (editMemoBtn) {
         e.stopPropagation();
-        editingMemoDayId = editMemoBtn.getAttribute('data-edit-memo');
-        rerenderActiveView();
-        const ta = $(`memo-input-${editingMemoDayId}`);
-        if (ta) {
-          ta.focus();
-          ta.setSelectionRange(ta.value.length, ta.value.length);
+        const targetId = editMemoBtn.getAttribute('data-edit-memo');
+        editingMemoDayId = editingMemoDayId === targetId ? null : targetId;
+        renderMainNavigation();
+        if (editingMemoDayId) {
+          const ta = $(`memo-input-${editingMemoDayId}`);
+          if (ta) {
+            ta.focus();
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+          }
         }
         return;
       }
@@ -2174,7 +2287,7 @@
       if (cancelMemoBtn) {
         e.stopPropagation();
         editingMemoDayId = null;
-        rerenderActiveView();
+        renderMainNavigation();
         return;
       }
 
@@ -2185,7 +2298,7 @@
         const ta = $(`memo-input-${dayId}`);
         setMemo(dayId, ta ? ta.value : '');
         editingMemoDayId = null;
-        rerenderActiveView();
+        renderMainNavigation();
         showToast('✓ 한 줄 묵상이 저장되었습니다');
         return;
       }
@@ -2193,37 +2306,27 @@
       const checkBtn = e.target.closest('[data-toggle-check]');
       if (checkBtn) {
         e.stopPropagation();
-        const id = checkBtn.getAttribute('data-toggle-check');
-        toggleCheck(id);
-        rerenderActiveView();
+        toggleCheck(checkBtn.getAttribute('data-toggle-check'));
+        renderMainNavigation();
         return;
       }
 
       const openCard = e.target.closest('[data-open-note]');
       if (openCard) {
-        const targetTab = openCard.getAttribute('data-open-tab') || 'qt';
-        openNote(openCard.getAttribute('data-open-note'), targetTab);
+        openNote(
+          openCard.getAttribute('data-open-note'),
+          openCard.getAttribute('data-open-tab') || 'sermon'
+        );
         return;
       }
 
-      const blurredMeaning = e.target.closest('.meaning-line');
-      if (blurredMeaning && !showMeaning) {
-        blurredMeaning.classList.toggle('revealed');
+      const blurred = e.target.closest('.meaning-line, .zh-ko-line');
+      if (blurred && !showMeaning) {
+        blurred.classList.toggle('revealed');
       }
     });
 
-    // Home Segmented Tabs
-    $('home-tab-notes').addEventListener('click', () => {
-      homeTab = 'notes';
-      renderHome($('search-input').value);
-    });
-
-    $('home-tab-saved').addEventListener('click', () => {
-      homeTab = 'saved';
-      renderHome($('search-input').value);
-    });
-
-    // Text Selection Quick-Share Listeners
+    // Selection Quick-Share
     document.addEventListener('selectionchange', () => {
       if (selectionTimer) clearTimeout(selectionTimer);
       selectionTimer = setTimeout(checkTextSelection, 140);
@@ -2348,7 +2451,7 @@
       showToast('✓ 말씀카드 이미지를 저장했습니다');
     });
 
-    // Navigation & Existing Controls
+    // Detail Back & Sub-tabs
     $('btn-back').addEventListener('click', closeNote);
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -2360,18 +2463,6 @@
         if (note) renderDetailTabContent(note);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
-    });
-
-    $('toggle-pinyin').addEventListener('click', () => {
-      showPinyin = !showPinyin;
-      localStorage.setItem(STORAGE_KEYS.PINYIN, showPinyin ? '1' : '0');
-      updateDetailTabUI();
-    });
-
-    $('toggle-meaning').addEventListener('click', () => {
-      showMeaning = !showMeaning;
-      localStorage.setItem(STORAGE_KEYS.MEANING, showMeaning ? '1' : '0');
-      updateDetailTabUI();
     });
 
     $('btn-theme').addEventListener('click', () => {
@@ -2391,22 +2482,19 @@
     $('search-input').addEventListener('input', (e) => {
       const val = e.target.value;
       $('search-clear').classList.toggle('hidden', !val);
-      renderHome(val);
+      renderNotesTab();
     });
 
     $('search-clear').addEventListener('click', () => {
       $('search-input').value = '';
       $('search-clear').classList.add('hidden');
-      renderHome('');
+      renderNotesTab();
     });
 
     // Car Audio Player Controls
     $('btn-car-audio').addEventListener('click', () => {
-      if (carState.open) {
-        closeCarPlayer();
-      } else {
-        openCarPlayer(true);
-      }
+      if (carState.open) closeCarPlayer();
+      else openCarPlayer(true);
     });
 
     $('car-close').addEventListener('click', closeCarPlayer);
@@ -2425,9 +2513,7 @@
         stopSpeech();
         stopCarPlaybackOnly();
       } else {
-        if (!carState.tracks.length) {
-          carState.tracks = buildCarTracks(carState.mode);
-        }
+        if (!carState.tracks.length) carState.tracks = buildCarTracks(carState.mode);
         runCarLoop();
       }
     });

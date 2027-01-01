@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bible-qt-pwa-v4';
+const CACHE_NAME = 'bible-qt-pwa-v5';
 const STATIC_ASSETS = [
   './',
   './index.html',

@@ -41,26 +41,26 @@
     </div>
   </div>
 
-  <!-- Main App Shell -->
+  <!-- Main App Shell (Optimized for iPhone 17 Pro 402×874 & iPhone 16 393×852) -->
   <div id="app-shell" class="app-shell hidden">
-    <!-- Sticky Top Header (Dynamic Island Safe Area Aware) -->
+    <!-- Dynamic Island Safe-Area Sticky Top Header -->
     <header class="topbar">
       <div class="topbar-inner">
-        <button id="btn-back" class="icon-btn hidden" aria-label="목록으로">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        <button id="btn-back" class="icon-btn back-btn hidden" aria-label="목록으로">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
           <span class="back-label">목록</span>
         </button>
         <div id="brand-title" class="brand-title">
           <img src="./icon.svg" alt="" class="brand-logo-sm" />
-          <span>말씀 · 중국어 QT</span>
+          <span id="topbar-title-text">말씀 · 중국어 QT</span>
         </div>
         <div class="topbar-actions">
           <button id="btn-car-audio" class="pill-btn car-btn" title="차안 연속 듣기">
             <span>🎧</span>
-            <span id="car-btn-label">차안 듣기</span>
+            <span id="car-btn-label">듣기</span>
           </button>
           <button id="btn-font" class="icon-btn" aria-label="글자 크기 조절" title="글자 크기">
-            <span class="font-badge" id="font-badge">가+</span>
+            <span class="font-badge" id="font-badge">가</span>
           </button>
           <button id="btn-theme" class="icon-btn" aria-label="화면 테마 전환" title="다크/라이트 모드">
             <span id="theme-icon">🌙</span>
@@ -68,66 +68,87 @@
         </div>
       </div>
 
-      <!-- Detail View Sub-Navigation Tabs -->
-      <nav id="detail-tabs" class="detail-tabs hidden" aria-label="말씀 섹션 탭">
-        <button class="tab-btn active" data-tab="qt">🌅 아침 QT</button>
+      <!-- Detail View Sub-Navigation Tabs (Only visible when reading a full sermon note) -->
+      <nav id="detail-tabs" class="detail-tabs hidden" aria-label="말씀 상세 섹션 탭">
+        <button class="tab-btn active" data-tab="sermon">📖 설교 핵심</button>
         <button class="tab-btn" data-tab="chinese">🇨🇳 중국어</button>
-        <button class="tab-btn" data-tab="sermon">📖 설교 정리</button>
-        <button class="tab-btn" data-tab="all">전체</button>
+        <button class="tab-btn" data-tab="qt">🌅 일별 QT</button>
+        <button class="tab-btn" data-tab="all">전체 보기</button>
       </nav>
     </header>
 
-    <!-- Main Scrollable Content -->
+    <!-- Main Scrollable Viewport -->
     <main id="main-content" class="main-content">
-      <!-- HOME VIEW -->
-      <section id="home-view" class="view-section">
-        <!-- Today's Morning QT Hero Card -->
+      <!-- TAB 1: TODAY QT VIEW (Fits cleanly in 1 iPhone 16 / 17 Pro screen) -->
+      <section id="tab-today-view" class="view-section">
+        <div id="today-day-strip" class="day-strip" role="tablist" aria-label="요일별 QT 선택"></div>
         <div id="today-hero"></div>
+      </section>
 
-        <!-- Search & Filter Bar -->
+      <!-- TAB 2: SERMON NOTES LIST VIEW -->
+      <section id="tab-notes-view" class="view-section hidden">
         <div class="search-wrap">
-          <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="search-input" class="search-input" placeholder="성경 본문, 설교 제목, 중국어 단어 검색..." />
+          <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="search-input" class="search-input" placeholder="성경 본문, 설교 제목, 중국어 검색..." />
           <button id="search-clear" class="search-clear hidden" aria-label="검색어 지우기">✕</button>
         </div>
 
-        <!-- Home Mode Switcher: All Notes vs Saved Favorite Verses -->
-        <div class="home-tabs-bar">
-          <div class="home-seg" role="tablist" aria-label="홈 목록 전환">
-            <button type="button" id="home-tab-notes" class="home-seg-btn active" role="tab" aria-selected="true">
-              📚 예배·QT 노트
-            </button>
-            <button type="button" id="home-tab-saved" class="home-seg-btn" role="tab" aria-selected="false">
-              ⭐ 좋은 구절 <span id="saved-count-badge" class="saved-badge hidden">0</span>
-            </button>
-          </div>
+        <div class="section-header">
+          <h2 class="section-title">예배 말씀 · QT 노트</h2>
           <span id="notes-count" class="notes-count"></span>
         </div>
 
         <div id="notes-list" class="notes-list"></div>
-        <div id="saved-list" class="notes-list hidden"></div>
 
-        <!-- Subtle Footer -->
         <footer class="app-footer">
           <div id="sync-timestamp" class="sync-timestamp"></div>
           <div class="footer-links">
             <button id="btn-refresh" class="text-link">새로고침</button>
             <span>·</span>
-            <button id="btn-install-help" class="text-link">아이폰 홈화면 추가 방법</button>
+            <button id="btn-install-help" class="text-link">아이폰 홈화면 추가</button>
             <span>·</span>
-            <button id="btn-lock-reset" class="text-link">잠금 다시 걸기</button>
+            <button id="btn-lock-reset" class="text-link">잠금</button>
           </div>
         </footer>
       </section>
 
-      <!-- DETAIL VIEW -->
+      <!-- TAB 3: DEDICATED CHINESE STUDY VIEW -->
+      <section id="tab-chinese-view" class="view-section hidden">
+        <div id="zh-note-strip" class="day-strip"></div>
+        <div class="zh-study-toolbar">
+          <div class="zh-filter-pills" id="zh-filter-pills">
+            <button type="button" class="zh-filter-btn active" data-zh-filter="all">전체</button>
+            <button type="button" class="zh-filter-btn" data-zh-filter="verses">성경 본문</button>
+            <button type="button" class="zh-filter-btn" data-zh-filter="sentences">암송 문장</button>
+            <button type="button" class="zh-filter-btn" data-zh-filter="vocab">필수 어휘</button>
+          </div>
+          <div class="chinese-controls compact">
+            <button type="button" class="toggle-chip active" data-toggle-pinyin="1">병음 ON</button>
+            <button type="button" class="toggle-chip active" data-toggle-meaning="1">한국어 뜻 ON</button>
+          </div>
+        </div>
+        <div id="zh-study-body"></div>
+      </section>
+
+      <!-- TAB 4: SAVED VERSES & MEMOS ARCHIVE VIEW -->
+      <section id="tab-saved-view" class="view-section hidden">
+        <div class="home-tabs-bar">
+          <div class="home-seg" role="tablist" aria-label="보관함 필터">
+            <button type="button" class="home-seg-btn active" data-saved-filter="bookmarks">⭐ 좋은 구절</button>
+            <button type="button" class="home-seg-btn" data-saved-filter="memos">✍️ 내 한 줄 묵상</button>
+          </div>
+          <span id="saved-total-label" class="notes-count"></span>
+        </div>
+        <div id="saved-list" class="notes-list"></div>
+      </section>
+
+      <!-- FULL SERMON DETAIL VIEW -->
       <section id="detail-view" class="view-section hidden">
         <div id="detail-header-card" class="detail-header-card"></div>
 
-        <!-- Chinese Learning Mode Toggles (Visible on Chinese tab) -->
         <div id="chinese-controls" class="chinese-controls hidden">
-          <button id="toggle-pinyin" class="toggle-chip active">병음 표시 ON</button>
-          <button id="toggle-meaning" class="toggle-chip active">한국어 뜻 ON</button>
+          <button id="toggle-pinyin" type="button" class="toggle-chip active" data-toggle-pinyin="1">병음 ON</button>
+          <button id="toggle-meaning" type="button" class="toggle-chip active" data-toggle-meaning="1">한국어 뜻 ON</button>
         </div>
 
         <div id="detail-body" class="detail-body"></div>
@@ -143,7 +164,7 @@
       </div>
     </div>
 
-    <!-- Car Driving Hands-Free Audio Player Drawer -->
+    <!-- Car Driving Hands-Free Audio Player Drawer (Docks above Bottom Tab Bar) -->
     <aside id="car-player" class="car-player hidden" aria-label="차안 오디오 플레이어">
       <div class="car-player-top">
         <div class="car-mode-tabs">
@@ -163,6 +184,37 @@
       </div>
     </aside>
 
+    <!-- Native iOS Thumb-Zone Bottom Tab Bar (Home Indicator Safe-Area Aware) -->
+    <nav id="bottom-tabbar" class="bottom-tabbar" aria-label="하단 메인 메뉴">
+      <button type="button" class="btm-tab active" data-nav-tab="today">
+        <svg class="btm-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v3"/><path d="m18.36 5.64-2.12 2.12"/><path d="M21 12h-3"/><path d="M6 12H3"/><path d="m7.76 7.76-2.12-2.12"/><path d="M16 16a4 4 0 0 0-8 0"/><path d="M3 17h18"/><path d="M5 21h14"/>
+        </svg>
+        <span class="btm-label">오늘 QT</span>
+      </button>
+      <button type="button" class="btm-tab" data-nav-tab="notes">
+        <svg class="btm-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>
+        </svg>
+        <span class="btm-label">말씀·설교</span>
+      </button>
+      <button type="button" class="btm-tab" data-nav-tab="chinese">
+        <svg class="btm-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>
+        </svg>
+        <span class="btm-label">중국어</span>
+      </button>
+      <button type="button" class="btm-tab" data-nav-tab="saved">
+        <span class="btm-ico-wrap">
+          <svg class="btm-ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+          </svg>
+          <span id="saved-count-badge" class="btm-badge hidden">0</span>
+        </span>
+        <span class="btm-label">보관함</span>
+      </button>
+    </nav>
+
     <!-- Share & Scripture Card Bottom Sheet Modal -->
     <div id="share-modal" class="modal-backdrop sheet-backdrop hidden" aria-hidden="true">
       <div class="share-sheet" role="dialog" aria-labelledby="share-modal-title">
@@ -172,13 +224,11 @@
           <button type="button" id="share-modal-close" class="car-close-btn" aria-label="닫기">✕</button>
         </div>
 
-        <!-- Preview Mode Switch: Image Card vs Editable Text -->
         <div class="share-mode-switch">
           <button type="button" class="share-view-tab active" data-share-view="card">🖼️ 말씀카드 이미지</button>
           <button type="button" class="share-view-tab" data-share-view="text">📝 텍스트 미리보기·편집</button>
         </div>
 
-        <!-- Language & Section Toggles -->
         <div id="share-options-bar" class="share-options-bar">
           <div id="share-lang-group" class="share-lang-group">
             <button type="button" class="share-chip active" data-share-lang="both">🇰🇷+🇨🇳 한·중</button>
@@ -192,7 +242,6 @@
           </div>
         </div>
 
-        <!-- Card Background Theme Picker -->
         <div id="share-theme-bar" class="share-theme-bar">
           <span class="share-theme-label">배경</span>
           <button type="button" class="theme-dot-btn active" data-card-theme="forest">🌿 한지 그린</button>
@@ -200,7 +249,6 @@
           <button type="button" class="theme-dot-btn" data-card-theme="night">🌙 미드나잇</button>
         </div>
 
-        <!-- Preview Area -->
         <div class="share-preview-wrap">
           <div id="share-card-preview-box" class="share-card-preview-box">
             <canvas id="share-canvas" class="share-canvas"></canvas>
@@ -209,7 +257,6 @@
         </div>
         <p id="share-hint" class="share-hint">카톡·위챗·메시지로 말씀카드 이미지나 텍스트를 바로 보낼 수 있습니다.</p>
 
-        <!-- Action Buttons -->
         <div class="share-actions-grid">
           <button type="button" id="btn-share-image" class="btn-share-main image">
             <span>🖼️</span>
@@ -232,11 +279,11 @@
     <!-- iPhone Home Screen Install Guide Modal -->
     <div id="install-modal" class="modal-backdrop hidden">
       <div class="modal-card">
-        <h3>📱 아이폰 17 프로 홈 화면에 앱으로 추가하기</h3>
+        <h3>📱 아이폰 17 프로 · 16 홈 화면 추가하기</h3>
         <ol class="install-steps">
           <li>사파리(Safari) 하단 주소창 옆의 <strong>공유 버튼(⬆️ 네모 위 화살표)</strong>을 누릅니다.</li>
           <li>아래로 살짝 내려 <strong>[홈 화면에 추가]</strong>를 선택하고 오른쪽 위 <strong>[추가]</strong>를 누릅니다.</li>
-          <li>이제 아이폰 바탕화면에 <strong>[말씀 QT]</strong> 전용 아이콘이 생기며, 차 안이나 회사에서 터치 한 번으로 0.1초 만에 전체화면 앱으로 열립니다!</li>
+          <li>아이폰 바탕화면의 <strong>[말씀 QT]</strong> 아이콘으로 열면 상단 다이나믹 아일랜드와 하단 탭바가 딱 맞는 전체화면 앱으로 작동합니다!</li>
         </ol>
         <button id="install-modal-close" class="btn-primary btn-full">확인</button>
       </div>
